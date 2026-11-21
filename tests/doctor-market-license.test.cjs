@@ -79,12 +79,38 @@ test('decryptRequest rejects modified, truncated, foreign and malformed requests
   assert.throws(() => fmt.decryptRequest(fmt.encryptRequest(fields, other.publicKey), authority.encryptionPrivateKey), (e) => e.code === 'DECRYPT_FAILED');
   // Invalid content cannot even be encrypted into a request.
   assert.throws(() => fmt.encryptRequest({ ...fields, appType: 'other' }, authority.encryptionPublicKey), (e) => e.code === 'FIELD_INVALID');
+<<<<<<< HEAD
   assert.throws(() => fmt.encryptRequest({ ...fields, motherboardSerial: '' }, authority.encryptionPublicKey), (e) => e.code === 'FIELD_INVALID');
   // Any non-empty motherboard serial is accepted, including values such as "Default string".
   for (const serial of ['To be filled by O.E.M.', 'Default string', 'A#12:34']) {
     const req = fmt.decryptRequest(fmt.encryptRequest({ ...fields, motherboardSerial: serial }, authority.encryptionPublicKey), authority.encryptionPrivateKey);
     assert.equal(req.motherboardSerial, serial);
   }
+=======
+  // Placeholder / unusual hardware identifiers are accepted; only empty, control characters and >128 chars are refused.
+  for (const bad of ['', '   ', 'A\u0000B', 'A\u001fB', 'A\u007fB', 'x'.repeat(129)]) {
+    assert.throws(() => fmt.encryptRequest({ ...fields, motherboardSerial: bad }, authority.encryptionPublicKey), (e) => e.code === 'FIELD_INVALID', JSON.stringify(bad));
+  }
+  for (const ok of ['To be filled by O.E.M.', 'Default string', 'MB#12:34', '4C4C4544-0042-3510-8051-B4C04F4E3132', 'x'.repeat(128)]) {
+    assert.equal(fmt.decryptRequest(fmt.encryptRequest({ ...fields, motherboardSerial: ok }, authority.encryptionPublicKey), authority.encryptionPrivateKey).motherboardSerial, ok);
+  }
+});
+
+test('placeholder serial "Default string": request decrypts, license issues and verifies only with that serial', () => {
+  const fields = { clientName: 'Client', phone: '07501234567', appId: 'Store', motherboardSerial: 'Default string', appType: 'market', dateCreated: new Date().toISOString() };
+  const request = fmt.decryptRequest(fmt.encryptRequest(fields, authority.encryptionPublicKey), authority.encryptionPrivateKey);
+  assert.equal(request.motherboardSerial, 'Default string');
+  const { text, license } = fmt.issueLicense(request, authority.signingPrivateKey);
+  assert.equal(license.motherboardSerial, 'Default string');
+  const opts = { verificationKey: authority.signingPublicKey, appType: 'market', appId: 'Store' };
+  assert.equal(fmt.openLicense(text, { ...opts, serials: ['Default string'] }).motherboardSerial, 'Default string');
+  assert.equal(fmt.openLicense(text, { ...opts, serials: ['OTHER-SERIAL-1', '  Default   string ', 'MACHINE-GUID'] }).motherboardSerial, 'Default string');
+  for (const serials of [['OTHER-SERIAL-1'], ['default string'], ['DefaultString'], ['To be filled by O.E.M.']]) {
+    assert.throws(() => fmt.openLicense(text, { ...opts, serials }), (e) => e.code === 'DECRYPT_FAILED', JSON.stringify(serials));
+  }
+  assert.throws(() => fmt.openLicense(text, { ...opts, serials: [] }), (e) => e.code === 'HARDWARE_UNAVAILABLE');
+  assert.throws(() => fmt.openLicense(text, { ...opts, serials: ['Default string'], appId: 'Other' }), (e) => e.code === 'DECRYPT_FAILED');
+>>>>>>> e68a40317e2d0e64d0a505a94567aba8370f9ecb
 });
 
 test('issued licenses are single-line, contain no plaintext and are stored in the encrypted history', () => {

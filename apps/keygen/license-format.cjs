@@ -87,13 +87,25 @@ function cleanPhone(value) {
 }
 
 const normalizeSerial = (s) => (typeof s === 'string' ? s.trim().replace(/[ \t]+/g, ' ') : '');
+<<<<<<< HEAD
 /**
  * The motherboard serial exactly as Windows reports it. Any non-empty value is accepted, including
  * values such as "Default string" or "To be filled by O.E.M." that some boards report: there is no
  * placeholder filter. Only empty values and control characters (line breaks) are refused.
  */
+=======
+/** A unique-looking serial (preferred). Placeholders and odd values are still accepted, see acceptableSerial. */
+>>>>>>> e68a40317e2d0e64d0a505a94567aba8370f9ecb
 function usableSerial(serial) {
   return typeof serial === 'string' && serial.length > 0 && !/[\u0000-\u001f\u007f]/.test(serial);
+}
+/**
+ * Any hardware identifier Windows reports (no placeholder filter): some boards only report values such
+ * as "Default string" or serials with unusual characters, and licensing must still work on them.
+ * Only empty values, control characters and absurd lengths are refused.
+ */
+function acceptableSerial(serial) {
+  return typeof serial === 'string' && serial.length >= 1 && serial.length <= 128 && !/[\u0000-\u001f\u007f]/.test(serial);
 }
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 function validTime(value) {
@@ -123,7 +135,7 @@ function validateRequest(input) {
   out.clientName = cleanName(src.clientName); if (!out.clientName) errors.clientName = FIELD_MESSAGES.clientName;
   out.phone = cleanPhone(src.phone); if (!out.phone) errors.phone = FIELD_MESSAGES.phone;
   out.appId = cleanName(src.appId); if (!out.appId) errors.appId = FIELD_MESSAGES.appId;
-  out.motherboardSerial = normalizeSerial(src.motherboardSerial); if (!usableSerial(out.motherboardSerial)) errors.motherboardSerial = FIELD_MESSAGES.motherboardSerial;
+  out.motherboardSerial = normalizeSerial(src.motherboardSerial); if (!acceptableSerial(out.motherboardSerial)) errors.motherboardSerial = FIELD_MESSAGES.motherboardSerial;
   out.appType = appType;
   out.dateCreated = src.dateCreated; if (!validTime(out.dateCreated)) errors.dateCreated = FIELD_MESSAGES.dateCreated;
   if (Object.keys(errors).length) fail('FIELD_INVALID', Object.values(errors).join(' '), errors);
@@ -269,7 +281,7 @@ function openLicense(text, { verificationKey, appType, appId, serials }) {
   const key = publicKeyOf(verificationKey, 'ed25519');
   const buf = decodeLine(text, LICENSE_PREFIX);
   if (buf.length < 1 + 16 + 12 + 16 + 2 || buf[0] !== VERSION) fail('FILE_INVALID', 'The file is not a supported license.');
-  const candidates = [...new Set((Array.isArray(serials) ? serials : []).map(normalizeSerial).filter(usableSerial))];
+  const candidates = [...new Set((Array.isArray(serials) ? serials : []).map(normalizeSerial).filter(acceptableSerial))];
   if (!candidates.length) fail('HARDWARE_UNAVAILABLE', 'No usable motherboard serial number.');
   if (typeof appId !== 'string' || !appId) fail('APP_ID_MISMATCH', 'No APP ID is configured.');
   const salt = buf.subarray(1, 17);
@@ -295,6 +307,6 @@ function openLicense(text, { verificationKey, appType, appId, serials }) {
 
 module.exports = {
   VERSION, REQUEST_PREFIX, LICENSE_PREFIX, APP_TYPES, MAX_NAME, COMMON_FIELDS, FIELD_MESSAGES,
-  LicenseFormatError, canonicalJson, requestFields, licenseFields, cleanName, cleanPhone, normalizeSerial, usableSerial, validTime,
+  LicenseFormatError, canonicalJson, requestFields, licenseFields, cleanName, cleanPhone, normalizeSerial, usableSerial, acceptableSerial, validTime,
   validateRequest, encryptRequest, decryptRequest, issueLicense, openLicense, publicKeyOf, privateKeyOf, spkiBase64,
 };
