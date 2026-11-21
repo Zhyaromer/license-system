@@ -5,18 +5,12 @@ const { FORMAT, APP_TYPES, signedBytes, verifyLicense } = require('./verifier/ve
 class InputError extends Error {}
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
-// Values many boards report instead of a real serial number.
-const PLACEHOLDER_SERIALS = new Set([
-  'NONE', 'N/A', 'NA', 'NULL', 'NIL', 'UNKNOWN', 'DEFAULT', 'DEFAULT STRING', 'OEM', 'O.E.M.', 'INVALID', 'EMPTY', 'TBD',
-  'TO BE FILLED BY O.E.M.', 'TO BE FILLED BY OEM', 'NOT APPLICABLE', 'NOT SPECIFIED', 'NOT AVAILABLE', 'NOT DEFINED',
-  'SYSTEM SERIAL NUMBER', 'BASE BOARD SERIAL NUMBER', 'BASEBOARD SERIAL NUMBER', 'SERIAL NUMBER', 'SERIALNUMBER',
-  'CHASSIS SERIAL NUMBER', 'MB SERIAL NUMBER', '123456789', '0123456789', '1234567890', '12345678'
-]);
+// Any non-empty motherboard serial is accepted exactly as Windows reports it, including values such as
+// "Default string" or "To be filled by O.E.M." (no placeholder filter). Only an empty value or pasted
+// text with line breaks (e.g. the whole "SerialNumber / ------ / value" output) is refused.
 function serialProblem(serial) {
   if (!serial) return 'Motherboard serial number is required.';
-  if (!/^[A-Za-z0-9][A-Za-z0-9 ._\-\/]{2,63}$/.test(serial)) return 'Motherboard serial number must be 3–64 characters: letters, digits, spaces, . _ - /';
-  const compact = serial.replace(/[\s._\-\/]/g, '');
-  if (compact.length < 3 || PLACEHOLDER_SERIALS.has(serial.toUpperCase()) || /^(.)\1*$/i.test(compact)) return `"${serial}" is a placeholder, not a real motherboard serial number.`;
+  if (CONTROL.test(serial)) return 'Paste only the serial number itself (one line, without the "SerialNumber" heading).';
   return null;
 }
 

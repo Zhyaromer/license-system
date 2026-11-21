@@ -107,8 +107,12 @@ test('corrupted signature, missing fields, extra fields and bad files fail', () 
 });
 
 test('motherboard serial validation at generation', () => {
-  for (const bad of ['', '   ', 'To be filled by O.E.M.', 'Default string', 'NONE', 'N/A', '00000000', 'xxxxxxxx', '12345678', 'ab', '<script>', 'serial\nnext', 'SerialNumber\r\n------------\r\n240436933507176', 'a'.repeat(65)]) {
-    assert.throws(() => generate({ ...input, motherboardSerial: bad }), /[Mm]otherboard serial|placeholder/, JSON.stringify(bad));
+  for (const bad of ['', '   ', 'serial\nnext', 'SerialNumber\r\n------------\r\n240436933507176']) {
+    assert.throws(() => generate({ ...input, motherboardSerial: bad }), /[Mm]otherboard serial|serial number itself/, JSON.stringify(bad));
+  }
+  // Any non-empty serial Windows returns is accepted (no placeholder filter).
+  for (const ok of ['To be filled by O.E.M.', 'Default string', 'NONE', 'N/A', '00000000', '12345678', 'ab', 'A#12:34', 'a'.repeat(65)]) {
+    assert.equal(generate({ ...input, motherboardSerial: ok }).motherboardSerial, ok, JSON.stringify(ok));
   }
   assert.throws(() => generate({ ...input, motherboardSerial: undefined }), /Motherboard serial number is required/);
   const trimmed = generate({ ...input, motherboardSerial: '   PF2ABC   12/34-5_6.7  ' });
