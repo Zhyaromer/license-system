@@ -1,0 +1,9 @@
+{
+  "name": "@offline-licensing/electron-sdk", "version": "1.0.0",
+  "description": "Offline Windows hardware-bound Electron licensing verifier",
+  "main": "index.cjs", "license": "UNLICENSED",
+  "files": ["index.cjs", "lib/protocol.cjs", "lib/hardware.cjs", "lib/storage.cjs", "lib/activation.cjs", "README.md"],
+  "engines": { "node": ">=22.13" },
+  "peerDependencies": { "electron": ">=35 <46" },
+  "peerDependenciesMeta": { "electron": { "optional": true } }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "offline-license-studio", "version": "1.1.0", "main": "main.cjs", "private": true,
+  "description": "Combined offline license manager and private generator", "author": "Private Software", "license": "UNLICENSED",
+  "build": {
+    "appId": "tools.offline-licensing.studio", "productName": "Offline License Studio",
+    "directories": { "output": "../../release/studio" },
+    "files": ["main.cjs", "preload.cjs", "manager-controller.cjs", "issuer-controller.cjs", "service.cjs", "issuer.cjs", "ui/**/*", "runtime/**/*", "package.json", "!**/*.map"],
+    "asar": true, "npmRebuild": false,
+    "win": { "target": "portable", "artifactName": "Offline-License-Studio-${version}.${ext}" },
+    "portable": { "artifactName": "Offline-License-Studio-${version}.${ext}" }
+  }
+}

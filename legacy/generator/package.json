@@ -1,0 +1,37 @@
+{
+  "name": "offline-private-license-generator",
+  "version": "1.0.0",
+  "main": "main.cjs",
+  "private": true,
+  "description": "Private offline license issuer",
+  "author": "Private Software",
+  "license": "UNLICENSED",
+  "build": {
+    "appId": "tools.offline-licensing.private-generator",
+    "productName": "Private License Generator",
+    "directories": {
+      "output": "../../release/generator"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "issuer.cjs",
+      "ui/**/*",
+      "runtime/**/*",
+      "package.json",
+      "!**/*.map",
+      "controller.cjs"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "win": {
+      "target": "nsis",
+      "artifactName": "Private-License-Generator-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

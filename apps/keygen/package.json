@@ -1,0 +1,49 @@
+{
+  "name": "license-key-generator",
+  "version": "2.1.0",
+  "main": "main.cjs",
+  "private": true,
+  "description": "Offline license generator: .lr requests to signed .glic licenses, key pairs and history",
+  "author": "Private Software",
+  "license": "UNLICENSED",
+  "build": {
+    "appId": "tools.offline-licensing.keygen",
+    "productName": "License Key Generator",
+    "directories": {
+      "output": "../../release/keygen"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "window.cjs",
+      "keys.cjs",
+      "history.cjs",
+      "license-format.cjs",
+      "authority.cjs",
+      "verifier/**/*",
+      "ui/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "win": {
+      "target": "nsis",
+      "artifactName": "License-Key-Generator-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "License Key Generator",
+      "deleteAppDataOnUninstall": false
+    },
+    "extraResources": [
+      {
+        "from": "../../authority/license-authority.json",
+        "to": "authority/license-authority.json"
+      }
+    ]
+  }
+}

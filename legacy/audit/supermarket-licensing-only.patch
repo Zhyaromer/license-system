@@ -1,0 +1,225 @@
+diff --git a/client/src/main.jsx b/client/src/main.jsx
+index 78c2433..893202b 100644
+--- a/client/src/main.jsx
++++ b/client/src/main.jsx
+@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
+ import { BrowserRouter } from 'react-router-dom';
+ import { AppProvider } from './lib/app.jsx';
+ import App from './App.jsx';
++import { LicensingBoundary } from './lib/licensing.jsx';
+ import './index.css';
+ import { receiptHtml, labelsHtml, reportHtml } from './lib/print.js';
+ import { reportPdf, closingPdf } from './lib/pdf.js';
+@@ -15,7 +16,7 @@ createRoot(document.getElementById('root')).render(
+   <StrictMode>
+     <BrowserRouter>
+       <AppProvider>
+-        <App />
++        <LicensingBoundary><App /></LicensingBoundary>
+       </AppProvider>
+     </BrowserRouter>
+   </StrictMode>
+diff --git a/client/src/pages/Login.jsx b/client/src/pages/Login.jsx
+index 488048e..cb8dd72 100644
+--- a/client/src/pages/Login.jsx
++++ b/client/src/pages/Login.jsx
+@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
+ import { useApp } from '../lib/app.jsx';
+ import { api } from '../lib/api.js';
+ import { Button, Field, Input, Alert } from '../components/ui.jsx';
++import { useLicensing } from '../lib/licensing.jsx';
+ 
+ export default function Login() {
++  const licensing = useLicensing();
++  const locked = !licensing?.status.valid;
+   const { login, notice } = useApp();
+   const [username, setUsername] = useState('');
+   const [password, setPassword] = useState('');
+@@ -11,10 +14,11 @@ export default function Login() {
+   const [busy, setBusy] = useState(false);
+   const [store, setStore] = useState(null);
+   useEffect(() => {
+-    api.get('/auth/bootstrap').then((d) => setStore(d.store)).catch(() => {});
+-  }, []);
++    if (!locked) api.get('/auth/bootstrap').then((d) => setStore(d.store)).catch(() => {});
++  }, [locked]);
+   const submit = async (e) => {
+     e.preventDefault();
++    if (locked) return;
+     setBusy(true);
+     setError(null);
+     try {
+@@ -37,6 +41,7 @@ export default function Login() {
+           </div>
+         </div>
+         {notice && <Alert tone="warning" className="mb-4">{notice}</Alert>}
++        <div role="status" className={`mb-4 rounded-xl p-3 text-sm ${locked ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900'}`}>{licensing?.status.message || 'License Invalid'}{licensing?.status.valid && licensing.status.expiresOn && <p className="mt-1 text-xs">Valid through {licensing.status.expiresOn} (UTC)</p>}</div>
+         <form onSubmit={submit} className="space-y-4">
+           <Field label="Username">
+             <Input autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
+@@ -45,10 +50,11 @@ export default function Login() {
+             <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+           </Field>
+           {error && <div className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+-          <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} disabled={!username || !password}>
++          <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} disabled={locked || !username || !password}>
+             Sign in
+           </Button>
+         </form>
++        <Button type="button" className="mt-4 w-full" onClick={licensing?.configure}>Configuration</Button>
+         <p className="mt-6 text-center text-[11px] text-slate-400">Works fully offline · All data is stored on this computer</p>
+       </div>
+     </div>
+diff --git a/electron/main.cjs b/electron/main.cjs
+index e5e804a..bab2f5a 100644
+--- a/electron/main.cjs
++++ b/electron/main.cjs
+@@ -1,5 +1,5 @@
+ // Electron entry: starts the local Express/SQLite backend in-process and shows the app window.
+-const { app, BrowserWindow, dialog, ipcMain, session, shell } = require('electron');
++const { app, BrowserWindow, dialog, ipcMain, session, shell, safeStorage } = require('electron');
+ const path = require('node:path');
+ const fs = require('node:fs');
+ const { pathToFileURL } = require('node:url');
+@@ -10,6 +10,8 @@ const smoke = process.env.FRESHMART_SMOKE === '1';
+ let mainWindow = null;
+ let backend = null;
+ let quitting = false;
++let licensing;
++const { createLicensing, registerLicensing } = require('../licensing/electron.cjs');
+ 
+ if (!app.requestSingleInstanceLock()) {
+   app.quit();
+@@ -26,6 +28,7 @@ if (!app.requestSingleInstanceLock()) {
+ 
+   app.on('window-all-closed', () => app.quit());
+   app.on('before-quit', (event) => {
++    try { licensing?.checkpoint(); } catch { /* A rollback must not replace the saved high-water mark. */ }
+     if (backend && !quitting) {
+       event.preventDefault();
+       quitting = true;
+@@ -61,6 +64,10 @@ async function chooseSeed(databasePath) {
+ }
+ 
+ async function start() {
++  const splash = new BrowserWindow({ width: 560, height: 300, show: !smoke, frame: false, backgroundColor: '#0f172a', webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
++  await splash.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<html><body style="background:#0f172a;color:white;font:18px Segoe UI;display:grid;place-content:center;height:90vh;text-align:center"><h2>FreshMart POS</h2><p>Loading · Checking offline license…</p></body></html>'));
++  licensing = await createLicensing(app, safeStorage);
++  licensing.status();
+   const dataDir = dataDirectory();
+   fs.mkdirSync(dataDir, { recursive: true });
+   const databasePath = path.join(dataDir, 'supermarket.db');
+@@ -72,6 +79,7 @@ async function start() {
+     port: development ? 4783 : 0,
+     staticDir: development ? false : path.join(__dirname, '..', 'client', 'dist'),
+     seed
++    , licenseGuard: () => licensing.status()
+   });
+   const startUrl = development ? 'http://127.0.0.1:5173' : backend.url;
+   const allowedPorts = [new URL(backend.url).port, ...(development ? ['5173'] : [])];
+@@ -105,6 +113,7 @@ async function start() {
+     }
+   });
+   mainWindow.removeMenu();
++  const trusted = registerLicensing({ ipcMain, dialog, window: mainWindow, service: licensing, startUrl });
+   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+   mainWindow.webContents.on('will-navigate', (event, url) => {
+     if (new URL(url).origin !== new URL(startUrl).origin) event.preventDefault();
+@@ -115,21 +124,25 @@ async function start() {
+   });
+ 
+   ipcMain.handle('choose-directory', async (event) => {
+-    if (event.sender !== mainWindow.webContents) return null;
++    if (!trusted(event)) return null;
++    licensing.assertLicensed();
+     const res = await dialog.showOpenDialog(mainWindow, { title: 'Choose backup folder', properties: ['openDirectory', 'createDirectory'] });
+     return res.canceled ? null : res.filePaths[0];
+   });
+   ipcMain.handle('choose-backup-file', async (event) => {
+-    if (event.sender !== mainWindow.webContents) return null;
++    if (!trusted(event)) return null;
++    licensing.assertLicensed();
+     const res = await dialog.showOpenDialog(mainWindow, { title: 'Choose backup to restore', properties: ['openFile'], filters: [{ name: 'SQLite backup', extensions: ['db', 'sqlite'] }] });
+     return res.canceled ? null : res.filePaths[0];
+   });
+   ipcMain.handle('open-data-folder', async (event) => {
+-    if (event.sender !== mainWindow.webContents) return null;
++    if (!trusted(event)) return null;
++    licensing.assertLicensed();
+     return shell.openPath(dataDir);
+   });
+ 
+   await mainWindow.loadURL(startUrl);
++  splash.destroy();
+   if (!smoke) {
+     mainWindow.maximize();
+     mainWindow.show();
+diff --git a/electron/preload.cjs b/electron/preload.cjs
+index 4cf8d28..31a3d04 100644
+--- a/electron/preload.cjs
++++ b/electron/preload.cjs
+@@ -5,6 +5,16 @@ contextBridge.exposeInMainWorld(
+   'electronAPI',
+   Object.freeze({
+     desktop: true,
++    licensing: Object.freeze({
++      status: () => ipcRenderer.invoke('licensing:status'),
++      login: (username, password) => ipcRenderer.invoke('licensing:login', username, password),
++      logout: () => ipcRenderer.invoke('licensing:logout'),
++      configuration: () => ipcRenderer.invoke('licensing:configuration'),
++      save: fields => ipcRenderer.invoke('licensing:save', fields),
++      download: () => ipcRenderer.invoke('licensing:download'),
++      upload: () => ipcRenderer.invoke('licensing:upload'),
++      changePassword: (current, next) => ipcRenderer.invoke('licensing:password', current, next)
++    }),
+     chooseDirectory: () => ipcRenderer.invoke('choose-directory'),
+     chooseBackupFile: () => ipcRenderer.invoke('choose-backup-file'),
+     openDataFolder: () => ipcRenderer.invoke('open-data-folder')
+diff --git a/server/app.js b/server/app.js
+index 8996bb6..783c35e 100644
+--- a/server/app.js
++++ b/server/app.js
+@@ -57,6 +57,17 @@ export async function startServer(options = {}) {
+ 
+   const dataId = createHash('sha256').update(path.resolve(databasePath).toLowerCase()).digest('hex');
+   app.get('/api/health', (req, res) => res.json({ ok: true, database: db.isOpen, data_id: dataId, sqlite: db.value('SELECT sqlite_version()') }));
++  // Fail closed, including login and existing employee sessions. The desktop injects
++  // its main-process verifier; standalone servers never imply an activation bypass.
++  const licenseStatus = () => options.licenseGuard ? options.licenseGuard() : ({ valid: false, code: 'DESKTOP_REQUIRED', message: 'Open the licensed Electron desktop app to use this POS.' });
++  app.get('/api/licensing/status', (_req, res) => res.json(licenseStatus()));
++  app.use('/api', (req, res, next) => {
++    try {
++      const license = licenseStatus();
++      if (!license?.valid) return res.status(423).json({ error: { code: license?.code || 'LICENSE_INVALID', message: license?.message || 'License Invalid' } });
++      next();
++    } catch { res.status(423).json({ error: { code: 'LICENSE_INVALID', message: 'License validation failed. POS is locked.' } }); }
++  });
+   app.use('/api/auth', authRoutes(db));
+   // Everything below requires a valid session.
+   app.use('/api', authenticate(db));
+diff --git a/tests/backup-integrity.test.js b/tests/backup-integrity.test.js
+index 827358f..9489dbe 100644
+--- a/tests/backup-integrity.test.js
++++ b/tests/backup-integrity.test.js
+@@ -93,7 +93,7 @@ test('automatic backup retention only removes automatic backups', async () => {
+ 
+ test('database integrity after a full simulated demo period (spec §126)', async () => {
+   const dir = tmp();
+-  const server = await startServer({ databasePath: path.join(dir, 'demo.db'), dataDir: dir, staticDir: false, seed: 'demo', disableAutoBackup: true, seedOptions: { days: 21 } });
++  const server = await startServer({ databasePath: path.join(dir, 'demo.db'), dataDir: dir, staticDir: false, seed: 'demo', disableAutoBackup: true, seedOptions: { days: 21 }, licenseGuard: () => ({ valid: true }) });
+   const db = server.db;
+   try {
+     assert.equal(db.value('PRAGMA integrity_check'), 'ok');
+diff --git a/tests/helpers.js b/tests/helpers.js
+index d2897ec..b578e03 100644
+--- a/tests/helpers.js
++++ b/tests/helpers.js
+@@ -5,7 +5,7 @@ export { setClock };
+ 
+ /** Start an isolated in-memory API and return a small client. */
+ export async function bootstrap(options = {}) {
+-  const server = await startServer({ databasePath: ':memory:', staticDir: false, disableAutoBackup: true, ...options });
++  const server = await startServer({ databasePath: ':memory:', staticDir: false, disableAutoBackup: true, licenseGuard: () => ({ valid: true }), ...options });
+   const call = async (token, method, path, body) => {
+     const res = await fetch(server.url + '/api' + path, {
+       method,

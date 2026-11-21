@@ -1,0 +1,1309 @@
+OFFLINE LICENSE SYSTEM
+DETAILED USER GUIDE AND DEVELOPER HANDOVER
+========================================
+
+Prepared: 2 November 2026
+Based on the source code in this project, not a generic licensing design.
+Studio version: 1.1.0. Manager, Generator and SDK versions: 1.0.0.
+
+PURPOSE OF THIS DOCUMENT
+
+Give this file and the project source to a developer who needs to understand,
+run, integrate, maintain or extend the system. Sections 1-8 explain operation;
+sections 9-17 explain implementation; sections 18-22 cover maintenance and support.
+All commands are for PowerShell on Windows unless stated otherwise.
+Example application names and paths are illustrative, not existing registrations.
+This document contains no actual passwords, private keys or customer records.
+
+CONTENTS
+
+  1. What this system does
+  2. Components and who uses them
+  3. How the complete licensing flow works
+  4. Requirements and starting the tools
+  5. First-time administrator and issuer setup
+  6. Registering an application and understanding the six fields
+  7. Activating this computer or a customer computer
+  8. Renewals and changes after activation
+  9. Developer SDK integration, with examples
+ 10. SDK API and enforcement behavior
+ 11. Request encryption and license signing
+ 12. Hardware identity and time checks
+ 13. Persistent files and storage locations
+ 14. Administrator authentication and Electron security
+ 15. Source-code map and generated files
+ 16. Main-process call flows and IPC
+ 17. Build, packaging and distribution
+ 18. Tests and verification
+ 19. Backups, migration and recovery
+ 20. Troubleshooting
+ 21. Limitations and extension guidelines
+ 22. Developer handover checklist and glossary
+
+
+1. WHAT THIS SYSTEM DOES
+========================
+
+This is an offline licensing system for Windows Electron applications. It lets
+an administrator register multiple applications, generate an activation request
+on each customer's computer, issue a signed license privately, and install that
+license on the customer's computer. The application then verifies the license
+locally, without contacting a licensing server.
+
+A license is bound to:
+  - An application identifier, called the App ID.
+  - The computer's hardware fingerprint.
+  - A fingerprint of the exact saved activation request, including the owner
+    fields, Secret Code, installation identity and request identity.
+  - The issuer's public/private key pair relationship.
+
+A license can expire on a chosen UTC date or have no expiration date.
+
+IMPORTANT: Selecting an application folder or EXE only registers its location.
+It does not modify that application or add protection to an arbitrary EXE.
+A developer must integrate the SDK into the application's source, guard its
+protected operations, rebuild it, and distribute that rebuilt application.
+
+The system does not provide the target application's employee accounts,
+business permissions, billing, payments or database. Existing application
+authentication and authorization must remain in place alongside licensing.
+
+
+2. COMPONENTS AND WHO USES THEM
+===============================
+
+A. Offline License Studio -- the normal private administration tool
+
+   One portable Windows EXE containing Applications and Generate licenses.
+   Both sections share an administrator login. Public keys connect between
+   the sections automatically. A saved local request can be selected directly,
+   and a generated license can be installed locally without exporting TXT files.
+
+   Current distribution file:
+     release\studio\Offline-License-Studio-1.1.0.exe
+
+   Keep this tool on the issuer's private administration computer. It includes
+   the ability to create keys and issue licenses, although no actual private
+   keys are embedded in the shipped executable.
+
+B. Offline License Manager -- the separate customer-side management tool
+
+   Registers applications, imports public keys, exports encrypted requests,
+   exports SDK integration kits and imports signed licenses. It contains no
+   private issuing implementation or private signing keys.
+
+   Use this variant on customer computers when you need the registration and
+   import interface. It has its own administrator login. It can also be used
+   by a technician rather than giving the customer the administrator password.
+
+C. Private License Generator -- the optional separate issuing tool
+
+   Creates/restores private keys, decrypts requests, signs licenses and exports
+   encrypted key backups. Unlike Studio, the standalone Generator does not
+   implement the Manager's administrator login. Access relies on controlling
+   its Windows account and private profile. Keep it private.
+
+D. @offline-licensing/electron-sdk -- code embedded in the target application
+
+   Resolves activation storage, obtains hardware identity, reads protected
+   activation state, verifies signatures, checks expiration and clock rollback,
+   and provides guards for application operations. It has no runtime npm
+   dependencies and no private license-signing or request-decryption API.
+
+The Manager does not need to remain open after activation. The target app
+reads its own activation files through the SDK.
+
+
+3. HOW THE COMPLETE LICENSING FLOW WORKS
+=======================================
+
+  PRIVATE ADMINISTRATION COMPUTER           CUSTOMER COMPUTER
+  -------------------------------           -----------------
+  Create issuer keys
+       |
+       +-- public-key bundle ----------------> Import into Manager
+       |
+  Developer integrates matching SDK config    Register/save application
+  and distributes rebuilt application         on actual customer hardware
+                                                    |
+  Upload/decrypt request <-------------------- Export license-request.txt
+       |
+  Review details and choose expiration
+       |
+  Sign with private signing key
+       |
+  Export license.txt ------------------------> Upload License in Manager
+                                                    |
+                                              SDK validates each
+                                              protected operation
+
+For a local demonstration, Studio performs both columns on one computer.
+For a real customer deployment, the request must originate on that customer's
+computer. A request from the developer's computer cannot activate different
+hardware.
+
+Encryption and signing serve different purposes:
+  - The request is encrypted so the issuer can read its private registration
+    details, including the Secret Code.
+  - The license is signed so the target app can verify that the issuer approved
+    it. The license is not encrypted; its payload can be decoded and inspected.
+  - Having public keys allows verification and request creation, not signing.
+
+
+4. REQUIREMENTS AND STARTING THE TOOLS
+=====================================
+
+The project targets Windows 10/11 x64. Development requires Node.js 22.13 or
+later and npm. Packaged EXEs contain Electron and do not require customers to
+install Node separately. Initial dependency installation and building may need
+internet access to download tools; normal licensing operations are offline.
+
+The repository pins these development dependencies:
+  Electron:          42.11.3
+  electron-builder:  26.15.3
+  playwright-core:   1.63.0
+
+The SDK manifest declares Electron >=35 and <46, with Node >=22.13. This is the
+declared compatibility range, not a claim that every version was tested.
+The existing verification documentation records tests with Electron 42.11.3.
+
+To use the existing portable build:
+  Open release\studio\Offline-License-Studio-1.1.0.exe.
+
+To run from source:
+
+  Set-Location 'C:\Users\PC\Documents\offline-license-system'
+  npm.cmd ci
+  npm.cmd start
+
+Other source launch commands:
+  npm.cmd run start:manager
+  npm.cmd run start:generator
+
+Equivalent convenience launchers after installing dependencies:
+  START_LICENSE_STUDIO.bat
+  START_MANAGER.bat
+  START_PRIVATE_GENERATOR.bat
+
+These BAT files run the source through npm; they are not standalone installers.
+If the project has been moved, use its new path in Set-Location.
+
+Studio intentionally shares the existing Manager profile. Close the separate
+Manager before opening Studio, so both do not modify the same catalogue.
+
+
+5. FIRST-TIME ADMINISTRATOR AND ISSUER SETUP
+==========================================
+
+5.1 Sign in
+
+The administrator username is admin. A new profile uses the project's original
+configured initial password. Only its salted one-way verifier is in source.
+This guide cannot recover or supply that password. Obtain it from the project
+owner through an appropriate private channel.
+
+There is no first-run password chooser or built-in forgotten-password recovery
+screen in the current implementation. After signing in, use the sidebar's
+password-change action. A replacement password must be different from the old
+one and contain 12-256 characters. Changing it signs out active sessions.
+
+The administrator password is separate from each registration's Secret Code
+and from the private-key backup passphrase.
+
+5.2 Create new issuer keys, or restore existing ones
+
+For a completely new issuer in Studio:
+  1. Open Generate licenses.
+  2. Click Create private keys.
+  3. Studio generates RSA-3072 and Ed25519 keypairs.
+  4. Applications connects to their public keys automatically.
+  5. Export public keys for customer-side Managers when needed.
+  6. Use Back up keys and choose a passphrase of 16-256 characters.
+  7. Keep the encrypted backup and its passphrase separately.
+  8. Test restoration into an empty, isolated issuer profile.
+
+For an existing deployment, restore its original issuing keys before creating
+new ones. A new keypair cannot sign compatible renewals for an application
+compiled to trust the old issuer. Studio rejects keys that conflict with an
+already populated catalogue's pinned public keys.
+
+Existing vaults are never overwritten by Create private keys or Restore keys.
+For the standalone tools, export issuer-public-keys.json from the Generator,
+then import that bundle into the Manager manually.
+
+
+6. REGISTERING AN APPLICATION AND THE SIX FIELDS
+===============================================
+
+In Applications, choose Register application. Enter these fields in order:
+
+  App ID
+    Stable identifier such as com.example.retail.
+    3-100 ASCII letters, digits, dots, underscores or hyphens; the first
+    character must be a letter or digit. Matching is case-sensitive.
+    It must exactly match the App ID compiled into the target application's
+    licensing.config.json. It is not inferred from an EXE filename.
+
+  Display Name
+    Human-readable application name, maximum 160 characters.
+
+  Owner Name
+    Registration owner/customer name, maximum 160 characters.
+
+  Owner Phone
+    Maximum 40 characters. Allowed characters are digits, +, parentheses,
+    spaces, dots and hyphens; at least five digits are required.
+
+  Date
+    Required registration/configuration date in YYYY-MM-DD format.
+    It is not the license expiration date. Expiration is chosen when issuing.
+    The validator accepts real calendar dates from 2000-01-01 to 9999-12-30.
+
+  Secret Code
+    Required nonblank registration value, maximum 256 characters.
+    It participates in the request fingerprint and is visible to the issuer
+    after decryption. It is not a signing key or administrator password.
+    It is not included as plaintext in the signed license or integration kit.
+    Its exact text, including leading/trailing spaces, is preserved.
+
+All fields reject control characters. Other text fields are trimmed and
+normalized to Unicode NFC before use. Save the intended final values carefully:
+changing any normalized saved field invalidates the existing license binding.
+
+Next:
+  1. Choose Folder or EXE, then Browse to the existing target location.
+  2. Usually keep default license storage.
+  3. If necessary, select a dedicated absolute storage folder before first Save.
+  4. Click Save.
+  5. Export integration kit and give it to the target application's developer.
+
+The target location must exist. EXE selection requires a .exe file. Application
+paths can be changed later without changing the activation request identity.
+
+App ID is immutable when editing a registration. To change it, create a new
+registration and rebuild the target application's public configuration.
+One catalogue supports multiple different App IDs, with separate license
+storage. It does not support duplicate registrations of the same App ID.
+
+The default storage path is computed separately on each computer, so it is
+usually the right choice for software distributed to several customers.
+Do not place activation storage inside the application's source or installation
+folder. The Manager rejects this. Do not reuse one storage directory for
+different App IDs. Existing entries retain their original storage choice.
+
+
+7. ACTIVATING THIS COMPUTER OR A CUSTOMER COMPUTER
+=================================================
+
+7.1 Local activation using Studio
+
+  1. Create/restore issuer keys and save the application registration.
+  2. Integrate the exported SDK/configuration into the target app and rebuild.
+  3. Select the saved registration in Applications.
+  4. Open Generate licenses and click Use selected application.
+  5. Review the decrypted fields and hardware fingerprint.
+  6. Choose an expiration date or Never Expires.
+  7. Click Generate License.
+  8. Click Activate on this computer.
+  9. Launch the integrated target app and verify a protected operation works.
+
+Direct activation still performs normal signature and binding validation.
+Loading a remote customer's request does not make it valid on this computer.
+
+7.2 Customer deployment using TXT files
+
+On the developer/issuer side:
+  1. Integrate the SDK with the correct App ID and issuer public keys.
+  2. Build the target application with that public configuration included.
+  3. Supply the target app, public-only Manager and issuer-public-keys.json to
+     the customer/technician. Keep Studio, the Generator and private vaults
+     on the private administration side.
+
+On the actual customer computer:
+  4. Run Manager under the same Windows account that will run the target app.
+  5. Sign in and import the matching public-key bundle.
+  6. Register the target with the exact compiled App ID and storage settings.
+  7. Enter the six fields, browse to the installed application, and Save.
+  8. Download license-request.txt and transfer it to the issuer, for example
+     using removable storage or an agreed file-transfer method.
+
+On the private issuing computer:
+  9. Open Generate licenses in Studio, or the standalone Generator.
+ 10. Upload Request and review the decrypted registration details.
+ 11. Decide whether the request should be approved. Encryption itself does
+     not prove payment, ownership or entitlement.
+ 12. Choose expiration or Never Expires, then Generate License.
+ 13. Download License and return license.txt to the customer.
+
+Back on the customer computer:
+ 14. Select the correct registration and Upload License.
+ 15. The Manager validates it before replacing the installed license.
+ 16. Start the target app and verify its guarded functions work.
+
+The exported request and license are single-line TXT tokens. Transfer them
+without editing their contents. The integration kit is application-specific;
+the request/license exchange is installation-specific.
+
+
+8. RENEWALS AND CHANGES AFTER ACTIVATION
+=======================================
+
+Renewal:
+  If fields, hardware and installation state are unchanged, issue a new license
+  using the same logical request. Uploading the matching new license replaces
+  license.txt atomically. The old license need not still be valid for renewal.
+
+Repeated saves/downloads:
+  Saving identical normalized fields preserves requestId and installationId.
+  Encrypted request TXT can still differ because each encryption uses a fresh
+  random key and nonce. Different ciphertext does not necessarily mean a
+  different request fingerprint.
+
+Changed owner details, name, phone, date or Secret Code:
+  Saving changed fields generates a new requestId and request fingerprint.
+  The old license file may remain on disk but immediately fails validation.
+  Export the new request and obtain a new license.
+
+Changed application path:
+  Changing only the selected folder/EXE does not change license binding.
+  It can change whether the Manager recognizes the diagnostic SDK receipt.
+
+Changed hardware:
+  Restart the tools/app after motherboard or VM identity changes. Save a new
+  request and obtain a new license. Ordinary disk, network adapter and RAM
+  changes are not used to compute this hardware fingerprint.
+
+Changed App ID, issuer keys or storage arrangement:
+  These require a deliberate integration/deployment migration. Do not treat
+  them as a routine renewal. The catalogue pins one issuer when registrations
+  exist, and editing an entry does not change its saved storage choice.
+
+Reinstalling only the target application:
+  Activation remains available if the same Windows account, matching compiled
+  configuration and complete external activation directory remain intact.
+
+Expiration:
+  A date is inclusive in UTC. For example, expiresOn = 2026-12-31 is accepted
+  before 2027-01-01T00:00:00.000Z and rejected at that exact boundary.
+  Never Expires is signed as JSON null, not a far-future date. All other
+  validation checks still apply to a license with no expiration.
+
+
+9. DEVELOPER SDK INTEGRATION, WITH EXAMPLES
+=========================================
+
+9.1 Export and install
+
+Export integration kit creates a directory named approximately:
+  license-integration-<App ID>-<timestamp>
+
+It contains:
+  licensing.config.json   Public application/issuer/storage configuration.
+  INTEGRATION.md          Integration instructions.
+  sdk\                   Local installable SDK package.
+
+The kit contains no private signing keys, owner fields, Secret Code or customer
+request. Copy licensing.config.json into the target application's source.
+Install the SDK from the exported directory:
+
+  npm.cmd install 'C:\path\to\exported-kit\sdk'
+
+Alternatively, run npm.cmd run sdk:pack in this project and install its .tgz:
+
+  npm.cmd install 'C:\path\to\offline-licensing-electron-sdk-1.0.0.tgz'
+
+For a reproducible release pipeline, keep the installed SDK dependency available
+to the build, or use the packed .tgz rather than depending on a temporary export
+directory. Include the SDK and licensing.config.json in the target's package.
+
+The generated configuration has this structure (placeholder key text below is
+illustrative and must be replaced by the real exported configuration):
+
+  {
+    "version": 1,
+    "appId": "com.example.retail",
+    "publicKeys": {
+      "version": 1,
+      "keyId": "<SHA-256 of RSA public SPKI DER>",
+      "encryptionPublicKey": "<RSA public PEM>",
+      "verificationPublicKey": "<Ed25519 public PEM>"
+    },
+    "storage": { "kind": "appData" }
+  }
+
+Custom storage instead uses:
+  "storage": { "kind": "absolute", "path": "C:\\DedicatedLicenses\\Retail" }
+
+Bundle this configuration inside the trusted application package/app.asar.
+Do not accept replacement keys or storage configuration from a renderer,
+request file, command-line override or editable activation directory.
+
+9.2 Main-process example
+
+The following is an integration pattern, not a complete application. Functions
+such as showActivationWindow, validateTrustedMainFrame, requireEmployee,
+validateSale and saveSale must be implemented using the target app's own code.
+
+  const { app, ipcMain, safeStorage } = require('electron');
+  const { createLicenseGuard } = require('@offline-licensing/electron-sdk');
+  const config = require('./licensing.config.json');
+
+  let license;
+
+  app.whenReady().then(async () => {
+    showLoadingWindow();
+
+    try {
+      license = await createLicenseGuard({ app, safeStorage, config });
+    } catch (error) {
+      // Initialization can fail before a guard exists: remain locked.
+      showActivationWindow({
+        valid: false,
+        code: error.code || 'LICENSE_INITIALIZATION_FAILED',
+        message: 'Licensing could not initialize. Contact support.'
+      });
+      return;
+    }
+
+    ipcMain.handle('license:status', event => {
+      validateTrustedMainFrame(event);
+      return license.status();
+    });
+
+    ipcMain.handle('sale:create', license.protect(async (event, input) => {
+      validateTrustedMainFrame(event);
+      await requireEmployee(event);
+      const sale = validateSale(input);
+      // Recheck after asynchronous work, immediately before the side effect.
+      license.assertLicensed();
+      return saveSale(sale);
+    }));
+
+    const status = license.status();
+    if (status.valid) showNormalLoginWindow();
+    else showActivationWindow(status);
+  });
+
+Protect all business operations, not just sale:create. Review database access,
+reports, exports, background jobs, scheduled tasks and alternate entry points.
+The guard does not authenticate employees or validate untrusted input.
+
+9.3 Express/local API example
+
+If the application hosts Express in the licensed process:
+
+  // api is your existing Express application; license is initialized above.
+  // Apply the application's normal origin/authentication policy as needed.
+  api.get('/license/status', (_req, res) => res.json(license.status()));
+  api.use('/api', license.middleware());
+  api.post('/api/sales', employeeAuthentication, createSaleHandler);
+
+Mount the middleware before every protected route. An invalid license receives
+HTTP 423 with an error code/message. Keep only narrowly defined activation/help
+or status endpoints available while locked. Middleware checks at entry; a long
+asynchronous operation should check again before committing its effects.
+
+9.4 UI and packaging responsibilities
+
+Keep contextIsolation enabled, nodeIntegration disabled and sandbox enabled.
+Expose only narrow preload APIs. Validate sender/frame/origin for IPC handlers.
+Refresh license status in the UI periodically and handle denial from operations
+already in progress. The SDK itself does not create an activation window, show
+dialogs, poll the UI, install licenses or restart application workflows.
+
+After activation, the target can re-read status without a process restart for
+normal license replacement. Hardware changes require restart because hardware
+identity is acquired once per guard initialization.
+
+Exporting a kit does not prove integration. Test the rebuilt, packaged target
+application as well as its development mode.
+
+
+10. SDK API AND ENFORCEMENT BEHAVIOR
+===================================
+
+createLicenseGuard({ app, safeStorage, config })
+  Async factory; call after app.whenReady(). It resolves storage, opens the
+  shared Windows protection key, obtains hardware identity, writes an SDK
+  receipt and starts clock checkpointing. Configuration/storage initialization
+  can reject the promise. Do not start protected work on that error path.
+  safeStorage remains in the public call signature, but shared activation in
+  this implementation uses direct CurrentUser DPAPI, not that parameter.
+
+guard.status()
+  Synchronously returns a status object. Typical valid result:
+    { valid: true, code: 'LICENSED', message: 'Licensed',
+      appId, expiresOn, licenseId }
+  Typical invalid result:
+    { valid: false, code: 'EXPIRED', message: 'License Expired' }
+  Failure codes depend on which check fails first.
+
+guard.assertLicensed()
+  Checks current status. Returns valid status or throws a LicenseError with
+  code and message. Call immediately before protected non-IPC work.
+
+guard.protect(handler)
+  Returns a wrapper that asserts licensing before invoking the original handler.
+  It preserves the caller's this and arguments. It does not continuously monitor
+  an asynchronous handler or roll back work already performed.
+
+guard.middleware()
+  Returns an Express-style (req, res, next) middleware. Calls next() if valid;
+  otherwise sends status 423 and { error: { code, message } }.
+
+guard.dispose()
+  Stops the 60-second checkpoint timer and attempts a final clock checkpoint.
+  It is also registered on Electron's before-quit event. It is not a bypass or
+  license-deletion method.
+
+Each status/protected-operation check reads protected activation and clock state,
+checks the current request/hardware binding and verifies the installed license,
+signature and expiry. Hardware querying and DPAPI key opening are initialization
+work; ordinary validation uses the cached AES key and does not launch PowerShell.
+
+Because checks perform synchronous file reads and crypto verification, assess
+performance if wrapping very high-frequency internal loops. Preserve enforcement
+at business-operation boundaries rather than introducing an unchecked bypass.
+
+
+11. REQUEST ENCRYPTION AND LICENSE SIGNING
+=========================================
+
+11.1 Keys
+
+The issuer creates two independent keypairs with Node's cryptographic RNG:
+  RSA-3072: encrypt/wrap request keys; private RSA key decrypts them.
+  Ed25519: sign licenses; public Ed25519 key verifies signatures.
+
+Public keys are PEM SPKI. Private keys in the protected vault use PEM PKCS8.
+keyId is lowercase SHA-256 hex of the RSA public key's SPKI DER encoding.
+The public bundle also includes version 1 and the Ed25519 public key.
+
+11.2 Plain request object before encryption
+
+  version: 1
+  appId, displayName, ownerName, ownerPhone, date, secretCode
+  hardwareFingerprint: 64-character lowercase SHA-256 hex
+  installationId: random UUID v4 for this activation installation
+  requestId: random UUID v4 for this saved request identity
+
+Request validation rejects unexpected fields and non-normalized field values.
+Canonical serialization recursively sorts object keys, preserves array order,
+and uses JSON primitive encoding without formatting whitespace.
+
+  requestFingerprint = SHA256(canonical(validatedRequest))
+
+The fingerprint covers all of the above, including the Secret Code. The signed
+license contains the fingerprint, not the original owner details or Secret Code.
+
+11.3 Encrypted request token
+
+  GANJINA-REQ-V1.<keyId>.<wrappedKey>.<iv>.<ciphertext>.<tag>
+
+Binary segments use unpadded base64url. keyId is hexadecimal.
+Encryption creates a fresh 32-byte AES key and a 12-byte random IV. AES-256-GCM
+encrypts the canonical request and produces a 16-byte authentication tag.
+Authenticated additional data is the UTF-8 text:
+  GANJINA-REQ-V1.<keyId>
+
+RSA-OAEP with SHA-256 wraps the AES key. The issuing implementation expects a
+384-byte wrapped key, matching its generated 3072-bit RSA keys. Although public
+bundle validation accepts RSA modulus sizes >=3072, do not substitute a larger
+RSA key without changing and testing that decryptor length check.
+
+11.4 Signed license token
+
+  GANJINA-LIC-V1.<payloadBase64url>.<signatureBase64url>
+
+The canonical JSON payload has exactly these properties:
+  version              Protocol version 1.
+  keyId                Issuer RSA public-key identifier.
+  licenseId            Fresh random UUID v4 for each issued license.
+  appId                Application being licensed.
+  hardwareFingerprint  Target hardware hash.
+  requestFingerprint   Hash of the complete validated request.
+  issuedAt             Canonical ISO UTC timestamp.
+  expiresOn            YYYY-MM-DD or null.
+
+Ed25519 signs the UTF-8 text GANJINA-LIC-V1.<payloadBase64url>, including the
+prefix. Its signature is 64 bytes. Verification rejects unknown payload fields,
+noncanonical JSON, invalid encodings, bad signatures and mismatched bindings.
+
+Request/license token limits are 32,768 characters in the protocol and 32,768
+bytes for normal imported files. Generated tokens are ASCII. Outer whitespace
+is trimmed when parsing; preserve the one-line token rather than reformatting it.
+
+11.5 Portable private-key backup
+
+  OFFLINE-KEY-BACKUP-V1.<salt>.<iv>.<ciphertext>.<tag>
+
+The backup includes the private vault, encrypted with AES-256-GCM. A 32-byte key
+is derived from the passphrase with scrypt (N=131072, r=8, p=1), a random 32-byte
+salt and a 256 MiB maxmem setting. The IV is 12 bytes; the tag is 16 bytes.
+Authenticated additional data is OFFLINE-KEY-BACKUP-V1.
+
+Restoration verifies that the restored private keys match their public keys.
+A wrong passphrase or altered backup produces BACKUP_INVALID. The backup is
+portable; the ordinary Windows-protected vault file is not a portable export.
+
+
+12. HARDWARE IDENTITY AND TIME CHECKS
+====================================
+
+Hardware is read through a fixed Windows PowerShell/CIM query:
+  Win32_ComputerSystemProduct.UUID
+  Win32_BaseBoard.SerialNumber (first board, fallback)
+
+Values are trimmed, uppercased, and stripped of whitespace, braces, dots and
+hyphens. Empty values and known OEM placeholders are rejected. A usable 32-hex
+UUID is preferred; otherwise a usable board serial of at least four characters
+is used. No usable identifier means HARDWARE_UNAVAILABLE and locked operation.
+
+Fingerprint construction:
+  SHA256('ganjina-hw-v1:uuid:' + normalizedUUID)
+  or SHA256('ganjina-hw-v1:board:' + normalizedBoardSerial)
+
+Only the hash is persisted/exported, not the raw identifiers. A UUID becoming
+unavailable and causing fallback to the serial can also change the fingerprint.
+This is a hardware-derived binding, not a hardware attestation service.
+
+Clock protection combines activation.lastSeen, the protected clock.bin
+high-water mark and the in-process highest observed time. A rollback greater
+than five minutes fails. The signed license issue time also cannot be more
+than five minutes in the future relative to the current clock.
+
+The SDK checkpoints about once a minute and attempts a checkpoint on shutdown.
+The watermark is checked at protected-operation time, not just on startup.
+Deleting clock.bin is an error; it does not reset the clock check safely.
+Never Expires licenses still obey clock and hardware checks.
+
+A full disk/VM snapshot rollback and executable patching by a sufficiently
+privileged user cannot be reliably prevented by this offline design.
+
+
+13. PERSISTENT FILES AND STORAGE LOCATIONS
+=========================================
+
+13.1 Studio/Manager profile
+
+  %APPDATA%\Offline License Manager\
+
+Studio explicitly reuses this Manager profile by default. It contains:
+  catalogue.bin       Protected admin verifier, throttle state, lastSeen,
+                      registered paths/storage choices and issuer public keys.
+  issuer-keys.vault   Studio's protected private issuer keys, when created.
+  Local State and other Electron profile files needed for profile protection.
+
+The catalogue does not simply store a plaintext JSON configuration. It is
+sealed with Electron safeStorage. Back up the whole profile, not catalogue.bin
+alone. An explicitly supplied test user-data directory can isolate a profile.
+
+13.2 Standalone Generator profile
+
+  %APPDATA%\Private License Generator\issuer-keys.vault
+
+Studio does not silently import this old vault. Use encrypted backup/restore to
+move the original keys from the separate Generator to Studio.
+
+13.3 Per-application activation directory
+
+Default:
+  %APPDATA%\OfflineLicensing\licenses\<SHA256 of exact App ID>\
+
+Or the absolute directory selected before the registration's first Save.
+
+Files:
+  activation.bin
+    Protected version, installationId, lastSeen and complete saved request.
+    This includes the owner fields and Secret Code in encrypted local state.
+
+  protection-key.bin
+    Random 32-byte activation AES key wrapped with Windows CurrentUser DPAPI.
+    Shared by the Manager and target app under the SAME Windows account.
+
+  clock.bin
+    Protected installationId and time high-water mark.
+
+  license.txt
+    Installed signed license token. Publicly decodable, signed rather than
+    encrypted. A license alone is not a complete activation backup.
+
+  request.txt
+    Cached encrypted request written on Save. Download encrypts the current
+    protected request again rather than blindly trusting this cache.
+
+  sdk-receipt.json
+    Diagnostic startup record: App ID, configuration fingerprint, executable,
+    application root, lastStartedAt and SDK version. Not secret or attested.
+
+Shared activation envelopes use AES-256-GCM with prefix OLM1, a 12-byte IV,
+16-byte tag and ciphertext. Their authenticated additional data is
+OfflineLicensing.ActivationStorage.v1.
+
+The initial key is protected/unprotected by a static PowerShell/.NET DPAPI helper.
+Secrets travel through standard input/output, not command-line arguments or
+temporary plaintext files. The helper uses CurrentUser scope and fixed entropy
+OfflineLicensing.SharedKey.v1. Ordinary checks reuse the opened AES key.
+
+Writes use a temporary file in the destination directory, flush it with fsync,
+then rename it over the destination. This provides per-file atomic replacement;
+it is not a transactional database spanning the whole catalogue and activation.
+
+Do not run Studio and Manager concurrently against one catalogue. Sharing an
+activation directory with the integrated target under the same account is the
+intended scenario. Different Windows accounts need their own activation setup.
+
+
+14. ADMINISTRATOR AUTHENTICATION AND ELECTRON SECURITY
+=====================================================
+
+Administrator passwords use scrypt with a random salt, 64-byte derived hash,
+N=32768, r=8, p=1 and maxmem=64 MiB. Comparisons use timingSafeEqual.
+The initial verifier is defined in apps/manager/auth.cjs; the initial plaintext
+password is not present there. Existing profiles store their own verifier.
+
+After five failed logins, persistent escalating delays begin at 30 seconds and
+can grow to one hour. A successful login clears the failed-attempt counter.
+Sessions are kept in memory per Electron webContents ID and expire after
+15 minutes without privileged activity. Privileged calls refresh the session.
+Reload/navigation and password changes revoke sessions.
+
+Studio injects Manager authorization into the issuing controller. It clears
+loaded request/generated-license state on logout, password change/navigation,
+and when an issuing call discovers an expired session. The standalone Generator
+uses the same issuing controller with no Manager authorization hook.
+
+apps/window.cjs configures the administration windows with:
+  contextIsolation: true
+  nodeIntegration: false
+  sandbox: true
+  webSecurity: true
+
+It rejects permission requests, new windows, webviews and navigation. Its
+session request filter allows file:, data: and devtools: URLs and blocks other
+schemes. IPC must originate from the expected webContents, main frame and exact
+local entry URL. These protections belong to the administration tools; the
+target application's developer must apply equivalent policies appropriately.
+
+
+15. SOURCE-CODE MAP AND GENERATED FILES
+======================================
+
+Authoritative files to edit:
+
+  package.json
+    Root npm commands and pinned development dependencies.
+
+  packages/sdk/index.cjs
+    Public guard factory, receipt creation, timer and SDK API wrappers.
+
+  packages/sdk/lib/protocol.cjs
+    Field validation, canonical JSON, hashes, public keys, request encryption,
+    token parsing and license verification.
+
+  packages/sdk/lib/activation.cjs
+    Activation state, request identity, storage resolution, license import,
+    expiration/binding checks and clock enforcement.
+
+  packages/sdk/lib/hardware.cjs
+    Windows CIM queries, normalization, fallback and hardware fingerprint.
+
+  packages/sdk/lib/storage.cjs
+    Atomic writes, bounded reads, Electron safeStorage adapter and shared DPAPI
+    activation encryption.
+
+  apps/manager/service.cjs
+    Manager catalogue, sessions, login throttling, registration rules, public-key
+    pinning, license operations and SDK integration receipt interpretation.
+
+  apps/manager/auth.cjs
+    Bootstrap verifier and administrator password hashing/verification.
+
+  apps/manager/controller.cjs
+    Manager IPC handlers, trusted sender checks, file dialogs and kit export.
+
+  apps/manager/main.cjs, preload.cjs, ui/*
+    Standalone Manager startup, narrow renderer bridge and interface.
+
+  apps/generator/issuer.cjs
+    Private key creation/validation, request decryption, license signing and
+    encrypted backup/restore.
+
+  apps/generator/controller.cjs
+    Issuer IPC, vault persistence, request/generated-license memory state,
+    and optional Studio authorization/direct-activation callbacks.
+
+  apps/generator/main.cjs, preload.cjs, ui/index.html, ui/app.js, ui/extra.css
+    Standalone issuing app and its authoritative UI sources.
+
+  apps/studio/main.cjs
+    Studio startup, shared Manager profile and controller wiring.
+
+  apps/studio/shell.js
+    Combined interface tab behavior.
+
+  apps/window.cjs
+    Shared secure Electron window helper.
+
+  scripts/prepare.cjs
+    Copies SDK/public runtime files into the separate apps, includes public SDK
+    export files in Manager, combines Generator CSS, then prepares Studio.
+
+  scripts/prepare-studio.cjs
+    Copies controllers/services/UI code and composes Studio HTML, preload and
+    CSS from the authoritative separate-app sources and Studio shell.
+
+  scripts/ui-test.cjs, studio-test.cjs, portable-smoke.cjs
+    Electron workflow and packaged launch tests.
+
+  scripts/verify-packages.cjs
+    ASAR inspection for private material and package separation checks.
+
+  tests/licensing.test.cjs
+    Core protocol, activation, authentication, Manager and recovery tests.
+
+  docs/STUDIO.md, docs/INTEGRATION.md, docs/VERIFICATION.md
+    Focused operator/integration instructions and historical test records.
+
+  audit/REVERT.md and audit/supermarket-licensing-only.patch
+    Historical project-specific audit artifacts, not normal licensing runtime.
+
+GENERATED FILE WARNING
+
+Do not make a lasting fix only inside apps/*/runtime or copied Studio files.
+npm start, npm test and builds run preparation and overwrite those outputs.
+Examples of generated Studio files include manager-controller.cjs,
+issuer-controller.cjs, service.cjs, issuer.cjs, preload.cjs and ui/*.
+Generator ui/style.css is also regenerated.
+
+Edit the authoritative Manager, Generator, SDK, shared window or preparation
+script source, then run npm.cmd run prepare:apps. If a change is specific to
+combined Studio composition, update prepare-studio.cjs or Studio's own main/shell
+source as appropriate. Generated runtime copies are not independent packages
+to maintain by hand.
+
+
+16. MAIN-PROCESS CALL FLOWS AND IPC
+==================================
+
+Manager save:
+  Renderer -> window.manager.save(input) -> manager:save IPC
+  -> trusted-frame/session checks -> Manager.save
+  -> validate fields/path/storage -> Activation.save
+  -> protect activation state and encrypt request -> persist catalogue.
+
+Issuing in Studio:
+  Renderer -> window.issuer.useSelected(appId) -> issuer:selected
+  -> Manager authorization -> Manager.download -> decrypt with private vault
+  -> choose expiry -> issuer:generate -> issueLicense -> generated token in memory.
+
+Local activation:
+  window.issuer.installGenerated -> issuer:install
+  -> Manager.install -> Activation.install -> verifyLicense -> atomic license.txt.
+
+Target app:
+  app.whenReady -> createLicenseGuard -> resolve storage/open key/query hardware
+  -> protected operation -> Activation.status -> read protected state/clock
+  -> verify signature, App ID, hardware, request fingerprint and time -> allow/deny.
+
+Manager bridge operations:
+  login, logout, list, entry, save, changePassword, browse, importKeys,
+  download, upload, exportIntegration, guide.
+
+Issuer bridge operations:
+  status, createKeys, exportPublic, uploadRequest, generate, download,
+  backup, restore; Studio additionally exposes useSelected and installGenerated.
+
+IPC handlers return { ok: true, value } or
+{ ok: false, error: { code, message } }. The renderer unwraps these results.
+These bridges are administration-app internals; the exported SDK does not
+automatically install them into a customer's application.
+
+
+17. BUILD, PACKAGING AND DISTRIBUTION
+====================================
+
+From the project root:
+
+  npm.cmd ci
+  npm.cmd test
+  npm.cmd run build
+
+The default build creates the portable combined Studio:
+  release\studio\Offline-License-Studio-1.1.0.exe
+  release\studio\win-unpacked\Offline License Studio.exe
+
+Optional separate builds:
+  npm.cmd run build:manager
+  npm.cmd run build:generator
+  Or: npm.cmd run build:separate
+
+Expected separate build outputs:
+  release\manager\Offline-License-Manager-1.0.0.exe
+  release\generator\Private-License-Generator-1.0.0.exe
+
+The separate variants are NSIS installers, not the same portable format as
+Studio. They allow choosing an installation directory and do not delete app
+data on uninstall. At preparation of this guide, the visible release folder
+contains the Studio executable/unpacked build and SDK archive; the separate
+Manager/Generator executable outputs need to be built if not present.
+
+SDK package:
+  npm.cmd run sdk:pack
+  -> release\offline-licensing-electron-sdk-1.0.0.tgz
+
+Package separation verification:
+  npm.cmd run verify:packages
+
+IMPORTANT: verify:packages expects all three unpacked app.asar archives to
+exist (Manager, Generator and Studio). Building only Studio is insufficient
+for this script. Build the separate variants first when performing full package
+verification. It scans actual ASAR text for embedded private-key PEM material,
+checks the public Manager/SDK for issuer operations, and checks the SDK allowlist.
+It does not comprehensively prove the absence of every possible secret or
+fully inspect the contents of a separately produced SDK .tgz.
+
+Current local builds are documented as unsigned. A distribution pipeline that
+needs Windows publisher identity must configure its own signing certificate.
+
+Customer distribution should contain:
+  - The rebuilt SDK-integrated target application.
+  - The public-only Manager, if used for activation administration.
+  - The matching exported public-key bundle and operating instructions.
+  - The signed license after approval of that customer's request.
+
+Keep private:
+  - Studio and the standalone Generator as administration tools.
+  - issuer-keys.vault and encrypted key backups/passphrases.
+  - Administrator credentials and private profile backups.
+
+Shipping source code to a developer does not require handing over production
+private keys. Development can use disposable keys and isolated profiles.
+
+
+18. TESTS AND VERIFICATION
+==========================
+
+Current documentation-task verification:
+  npm.cmd test was run on 2 November 2026.
+  Result: 26 tests passed, 0 failed.
+  The normal preparation step ran as part of that command.
+
+This run verifies the core suite; it is not a new GUI or packaged-build test.
+docs/VERIFICATION.md records earlier source, packaged and portable UI results
+dated 30 October 2026. Treat those as historical results for those builds.
+
+Core tests cover signature/payload tampering, expiration boundaries, renewal,
+Never Expires, wrong App ID/hardware, changed fields, clock rollback, corrupted
+state, request encryption, hardware normalization, key backups, admin sessions,
+throttling, independent applications/storage and diagnostic receipt matching.
+They use disposable storage/keys and mocked hardware/protection where applicable.
+
+GUI commands:
+  npm.cmd run test:ui
+  npm.cmd run test:studio
+  node scripts/portable-smoke.cjs
+
+These require LICENSE_TEST_INITIAL_PASSWORD in the launching process environment.
+It must be the real bootstrap password for their fresh isolated test profiles;
+setting the variable does not set or bypass the product's administrator password.
+Avoid committing the password to a script or typing it into shell command history.
+One PowerShell approach is an interactive credential prompt:
+
+  $licenseTestCredential = Get-Credential -UserName admin -Message 'Initial test-profile password'
+  $env:LICENSE_TEST_INITIAL_PASSWORD = $licenseTestCredential.GetNetworkCredential().Password
+  try {
+    npm.cmd run test:studio
+  } finally {
+    Remove-Item Env:LICENSE_TEST_INITIAL_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Variable licenseTestCredential -ErrorAction SilentlyContinue
+  }
+
+GUI test overrides for packaged executables:
+  LICENSE_STUDIO_EXE
+  LICENSE_UI_MANAGER_EXE
+  LICENSE_UI_GENERATOR_EXE
+
+Point these at their corresponding unpacked app EXEs when testing packages.
+portable-smoke.cjs instead launches the fixed Studio portable artifact path.
+The tests create isolated directories under test-results and write result.json
+and/or screenshots. Native file-dialog selections are stubbed for deterministic
+paths; the Electron IPC, cryptography and Windows integration paths are exercised.
+
+For each real target integration, additionally verify:
+  1. No activation means protected operations are denied.
+  2. A valid matching license enables the intended operations.
+  3. Expiry or changed saved fields blocks an already-running app's next action.
+  4. Wrong-computer, wrong-App-ID and edited licenses are rejected.
+  5. An invalid import does not replace an existing valid installed license.
+  6. Every IPC/API/background route has appropriate enforcement.
+  7. Restart and reinstall preserve activation when the external state remains.
+  8. The packaged application contains the correct public configuration and SDK.
+
+
+19. BACKUPS, MIGRATION AND RECOVERY
+==================================
+
+Maintain three separate recovery assets:
+
+A. Portable encrypted issuer-key backup
+   Create using Back up keys; retain its passphrase separately. This is how to
+   restore the same issuing identity into a new empty issuer profile/computer.
+   Without original keys, compatible renewals cannot be signed.
+
+B. Complete Studio/Manager profile backup
+   Include catalogue.bin, Local State and the rest of the profile. Close tools
+   first so the backup is consistent. This is intended for same-account/profile
+   recovery; copying one encrypted file is not portable migration.
+
+C. Complete activation directory for each App ID
+   Include activation.bin, protection-key.bin, clock.bin and license.txt, plus
+   the remaining files. Preserve the same Windows account/machine context.
+   Backups from an earlier clock state are not a supported way to reset time.
+
+Moving standalone Generator keys to Studio:
+  1. Back up keys in the old Generator.
+  2. Open Studio and sign in.
+  3. Restore keys before creating new keys in Studio.
+  4. Use the backup passphrase and confirm the public key ID matches.
+  5. Existing registered applications must agree with those pinned public keys.
+
+Moving a customer's app to another computer or Windows account:
+  Install the integrated application and set up a registration in the new
+  account on the new computer. Generate a new request and issue a new license.
+  Copying the old license or DPAPI-protected activation directory is insufficient.
+
+Damaged or partial state:
+  Preserve evidence and restore a complete valid backup. If reactivation is
+  required, archive the entire old activation directory with the tools closed
+  and deliberately provision a fresh registration state. Do not selectively
+  delete protection-key.bin or clock.bin to suppress an error.
+
+Forgotten administrator password:
+  There is no built-in reset workflow. Obtain the correct password or involve
+  the project owner/developer in a controlled recovery plan. Deleting the
+  catalogue discards registrations and does not constitute safe password recovery.
+
+
+20. TROUBLESHOOTING
+===================
+
+App still works without a license
+  Registration alone does not enforce licensing. Check that the shipped app
+  actually loads the SDK and guards every operation in its trusted process.
+  Inspect alternate IPC routes, local APIs, background work and existing sessions.
+
+INTEGRATION_REQUIRED / 'Integration required'
+  Export/integrate/rebuild the kit, then launch the target app. This is a separate
+  integration diagnostic from whether a matching license has been installed.
+
+SDK_SEEN / 'SDK startup observed'
+  The receipt matches App ID, public configuration and selected application path.
+  It proves only a matching startup record was observed. It is not proof that
+  all operations are guarded, a current running-process check, or attestation.
+
+CONFIG_MISSING
+  Save a registration using matching App ID/storage under the same Windows
+  account. Check the Manager and target resolve the same activation directory.
+
+LICENSE_MISSING
+  Generate/import a matching license. In the Generator it can also mean that
+  no license has been generated for download/direct activation yet.
+
+EXPIRED
+  Obtain a renewal. The selected date uses UTC and remains valid through that
+  date, ending at the next UTC midnight.
+
+APP_MISMATCH
+  Select the right registration/license and check the exact compiled App ID.
+
+HARDWARE_MISMATCH
+  The request/license belongs to different hardware or hardware identity changed.
+  Restart after hardware changes, save a fresh request and obtain reactivation.
+
+REQUEST_MISMATCH
+  Saved fields/request identity differ from the issued license. Issue from the
+  current request; changing fields back does not restore an earlier requestId.
+
+CLOCK_ROLLBACK
+  Correct Windows date/time relative to the saved high-water mark and signed
+  issue time. Do not delete clock state. A mistakenly advanced clock may require
+  support/recovery planning if a normal correction is still below that watermark.
+
+HARDWARE_UNAVAILABLE
+  Check Windows WMI/CIM access and usable system UUID/baseboard serial data.
+  Restart the app after repair. Missing or placeholder identifiers fail closed.
+
+SIGNATURE_INVALID / FORMAT_INVALID / REQUEST_INVALID
+  Re-transfer the original unmodified token, confirm the correct file type and
+  issuer, and check for truncation or editing. Never hand-edit signed payloads.
+
+KEY_MISMATCH
+  The request was encrypted for another issuer. Open/restore the matching
+  original issuer vault; unrelated private keys cannot decrypt it.
+
+KEYS_IN_USE
+  Existing registrations pin this catalogue to another public bundle. Preserve
+  the original issuer or plan a separate profile/catalogue and app migration.
+
+KEYS_EXIST
+  Creation/restore cannot overwrite an existing private vault. Use an empty
+  isolated profile for restore testing or the intended migration destination.
+
+KEYS_MISSING / KEYS_INVALID
+  Create/restore valid issuer keys, or import the correct public-only bundle.
+  Check bundle version/keyId and public key algorithms. Never import a private
+  vault as a Manager public-key bundle.
+
+STORAGE_INVALID / STORAGE_UNAVAILABLE / initialization exception
+  Check complete activation/profile files, Windows account, write permissions
+  and DPAPI availability. Restore a complete compatible backup if corrupted.
+  A lost protection key cannot be recreated to decrypt existing activation.bin.
+
+Stale .key-initialization directory
+  An interrupted first key initialization can leave this directory behind.
+  Close the Manager/Studio and target app. Only when confirming no process is
+  initializing the key, remove the empty lock directory and retry. Do not delete
+  an existing protection-key.bin. Preserve corrupted state for diagnosis.
+
+PATH_INVALID / STORAGE_IN_USE
+  Browse to an existing folder/EXE. Choose external persistent storage and a
+  different activation folder for each App ID. Check folder permissions.
+
+APP_ID_EXISTS / APP_ID_IMMUTABLE
+  Select the existing registration to edit it. Use a new registration and new
+  compiled integration configuration if the App ID itself must change.
+
+AUTH_REQUIRED / AUTH_LOCKED / AUTH_FAILED
+  Sign in again, wait for the displayed lockout deadline, or verify credentials.
+  Reloading requires a new session. The test password environment variable is
+  not a product password override.
+
+BACKUP_INVALID
+  Check the backup passphrase and intact encrypted backup. Restoration also
+  validates matching private/public keypairs; do not overwrite working keys.
+
+verify:packages says 'Build first'
+  Build all three variants. The script expects Manager, Generator and Studio
+  app.asar files even though the default build produces Studio only.
+
+Local code edits disappear after npm start/build/test
+  You edited a generated runtime/Studio copy. Make the change in its authoritative
+  source described in section 15, then run preparation again.
+
+
+21. LIMITATIONS AND EXTENSION GUIDELINES
+=======================================
+
+Implemented scope:
+  Offline, per-App-ID/per-installation hardware-bound licenses, expiry or
+  Never Expires, protected local state, private issuing and public verification.
+
+Features not currently implemented:
+  - Online activation, automatic online renewal or remote revocation.
+  - Central customer/issued-license history database or payment approval system.
+  - Floating/concurrent seat limits or a license server.
+  - Signed feature tiers, module permissions or usage quotas.
+  - Multiple issuers in one populated Manager catalogue or automatic key rotation.
+  - A general-purpose SDK for arbitrary .NET, Java, Python or non-Electron EXEs.
+  - Built-in admin password recovery or transparent hardware migration.
+
+The Generator keeps the loaded request and most recently generated license in
+memory until export or state clearing. Preserve exported licenses/requests and
+your own issuing records if business audit history is required.
+
+Public keys are public: anyone with them can create an encrypted request. The
+issuer must review whether to approve it. Encryption is not customer identity
+verification. A Secret Code is a bound registration value, not independent
+authorization to issue licenses.
+
+No remote revocation means a valid issued license remains usable according to
+its signed terms and local checks. Issuing another license does not globally
+revoke a previously distributed token.
+
+Local protection does not make the software unpatchable. A privileged attacker
+can alter executable code, and full machine snapshots can undermine offline
+clock enforcement. DPAPI is Windows account protection, not a substitute for
+controlling the machine/account or for a remote trust service.
+
+When extending the project:
+  1. Preserve strict validation and fail-closed behavior.
+  2. Keep private operations out of the Manager/SDK package allowlists.
+  3. Version new protocol fields/formats deliberately. The current parser rejects
+     unknown signed payload fields, so adding feature flags is a coordinated
+     issuer/SDK/protocol change, not just editing UI JSON.
+  4. Plan explicit migrations for key/storage/schema changes and retain old keys
+     where needed for existing customers.
+  5. Add meaningful tests for new binding/enforcement paths and packaged exports.
+  6. Revalidate Windows storage and Electron security when upgrading dependencies.
+
+The current catalogue/vault adapter uses synchronous safeStorage calls and the
+SDK manifest caps its declared Electron range below 46. Treat an upgrade beyond
+the declared range as an adapter/compatibility task and consult the relevant
+version documentation before changing the dependency. This guide records the
+current repository implementation, not future API compatibility guarantees.
+
+
+22. DEVELOPER HANDOVER CHECKLIST AND GLOSSARY
+============================================
+
+Give the developer:
+  [ ] This guide and the complete relevant source, including package-lock.json.
+  [ ] The target Electron application's source/build instructions.
+  [ ] Its intended stable App ID and exported public integration kit.
+  [ ] The customer deployment/storage strategy and supported Windows accounts.
+  [ ] A list of every business operation/route that licensing must protect.
+  [ ] Nonproduction requests/licenses/keys or permission to create isolated ones.
+  [ ] Access to administrator credentials only if their work requires it.
+  [ ] The release acceptance criteria and any migration requirements.
+
+Before delivering a customer build, confirm:
+  [ ] All application routes are protected in the trusted process.
+  [ ] Public keys and App ID are pinned in the distributed target configuration.
+  [ ] Activation is created on the actual customer computer/account.
+  [ ] Private issuer keys and administration profiles are excluded from delivery.
+  [ ] Backup/restore has been tested and the original issuing keys are retained.
+  [ ] Core tests and relevant packaged integration tests pass.
+  [ ] Customers have clear activation, renewal and recovery instructions.
+
+Glossary:
+
+  Issuer
+    The trusted operator holding private keys and approving/signing licenses.
+
+  Public-key bundle
+    version, keyId, RSA encryption public key and Ed25519 verification public key.
+
+  App ID
+    Stable application identifier shared by Manager registration and compiled SDK
+    configuration. Different customer installations can use the same product ID.
+
+  Installation ID
+    Random identity created for local activation state, independent of EXE path.
+
+  Request ID
+    Random identity preserved for unchanged requests and renewed after changes.
+
+  Request fingerprint
+    SHA-256 of the complete canonical request, binding its fields and identities.
+
+  Hardware fingerprint
+    SHA-256 derived from normalized system UUID or fallback motherboard serial.
+
+  License ID
+    Random identity of an individually generated signed license token.
+
+  DPAPI
+    Windows data protection used to wrap local secrets for the current account.
+
+  safeStorage
+    Electron's protected-storage interface used for the catalogue/private vault.
+
+  Fail closed
+    Deny protected work when required state, identity, signature or time validation
+    is unavailable or invalid; do not continue on an error path.
+
+  Integration receipt
+    A diagnostic SDK startup record, not security proof of complete enforcement.
+
+END OF GUIDE

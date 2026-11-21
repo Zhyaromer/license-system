@@ -1,0 +1,20 @@
+{
+  "name": "offline-license-system",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Offline license key pair generator with history, plus a backend verifier",
+  "scripts": {
+    "start": "electron apps/keygen",
+    "test": "node --test tests/keys.test.cjs tests/doctor-market-license.test.cjs",
+    "build": "electron-builder --projectDir apps/keygen --win nsis --x64",
+    "authority:create": "node scripts/create-authority-keys.cjs"
+  },
+  "devDependencies": {
+    "electron": "42.11.3",
+    "electron-builder": "26.15.3",
+    "playwright-core": "1.63.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

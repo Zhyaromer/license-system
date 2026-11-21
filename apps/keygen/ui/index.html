@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>License Key Generator</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>License Key Generator</h1>
+    <p class="muted">Creates a matching public / private key pair for each customer. Works fully offline.</p>
+  </div>
+  <button id="save-verifier" class="secondary">Save backend verifier (.cjs)</button>
+</header>
+
+<div id="message" class="notice" role="status" hidden></div>
+
+<main class="layout">
+  <div class="column">
+    <section class="card" id="lr-card" data-testid="lr-card">
+      <div class="result-head">
+        <h2>License request → license (.lr → .glic)</h2>
+        <span class="tag">Doctor POS · Market POS</span>
+      </div>
+      <p class="muted small-text lead">Upload the encrypted <b>license-request.lr</b> the customer created. It is decrypted and authenticated here, then a signed <b>.glic</b> license is generated for exactly that computer and APP ID.</p>
+      <button id="upload-lr" type="button" class="primary" data-testid="upload-lr">Upload License Request (.lr)</button>
+      <div id="lr-details" hidden data-testid="lr-details">
+        <p class="small-text muted file-line">Request file: <span id="lr-file" class="mono"></span> · <span class="ok-text">decrypted and authenticated</span></p>
+        <dl class="details wide">
+          <dt id="lr-clinic-label">Clinic Name / Doctor Name</dt><dd id="lr-clinicName" dir="auto" data-testid="lr-clinicName"></dd>
+          <dt>Client Name</dt><dd id="lr-clientName" dir="auto" data-testid="lr-clientName"></dd>
+          <dt>Phone</dt><dd id="lr-phone" dir="ltr" data-testid="lr-phone"></dd>
+          <dt>APP ID</dt><dd id="lr-appId" dir="auto" data-testid="lr-appId"></dd>
+          <dt>Motherboard Serial Number</dt><dd id="lr-motherboardSerial" class="mono" data-testid="lr-motherboardSerial"></dd>
+          <dt>App Type</dt><dd id="lr-appType" data-testid="lr-appType"></dd>
+          <dt>Date Created</dt><dd id="lr-dateCreated" data-testid="lr-dateCreated"></dd>
+        </dl>
+        <button id="issue-glic" type="button" class="primary full" data-testid="issue-glic">Generate License</button>
+      </div>
+      <div id="glic-result" hidden data-testid="glic-result">
+        <div class="result-head glic-head">
+          <h2 id="glic-title" dir="auto"></h2>
+          <span id="glic-type" class="tag"></span>
+        </div>
+        <dl class="details wide">
+          <dt id="g-clinic-label">Clinic Name / Doctor Name</dt><dd id="g-clinicName" dir="auto"></dd>
+          <dt>Client Name</dt><dd id="g-clientName" dir="auto"></dd>
+          <dt>Phone</dt><dd id="g-phone" dir="ltr"></dd>
+          <dt>APP ID</dt><dd id="g-appId" dir="auto"></dd>
+          <dt>Motherboard Serial Number</dt><dd id="g-serial" class="mono"></dd>
+          <dt>Date Created</dt><dd id="g-dateCreated"></dd>
+          <dt>Issued</dt><dd id="g-issued"></dd>
+          <dt>License ID</dt><dd id="g-id" class="mono small-text"></dd>
+        </dl>
+        <div class="actions"><button id="save-glic" type="button" class="primary" data-testid="save-glic">Save license file (.glic)</button></div>
+        <label><span id="glic-file-label">license.glic</span> <small>Signed with the License Generator's private key and encrypted. Send this file to the customer.</small><textarea id="glic-text" readonly rows="4" data-testid="glic-text"></textarea></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>New key pair <span class="tag">previous format</span></h2>
+      <form id="form" novalidate>
+        <label>Name<input id="name" maxlength="120" autocomplete="off" required></label>
+        <label>App type
+          <select id="appType" required>
+            <option value="doctor">Doctor</option>
+            <option value="market">Market</option>
+          </select>
+        </label>
+        <label>Phone number<input id="phone" type="tel" maxlength="30" autocomplete="off" required></label>
+        <label>Date<input id="date" type="date" required></label>
+        <label>Secret code
+          <span class="with-button"><input id="secretCode" type="password" maxlength="256" autocomplete="off" required><button type="button" class="secondary small" data-toggle="secretCode">Show</button></span>
+          <small>Encrypts the private key. The backend needs this same code to unlock it.</small>
+        </label>
+        <label>Motherboard Serial Number<input id="motherboardSerial" maxlength="64" autocomplete="off" spellcheck="false" required>
+          <small>On the customer's PC run: <code>Get-CimInstance Win32_BaseBoard | Select-Object SerialNumber</code></small>
+        </label>
+        <button id="generate" type="submit" class="primary full">Generate keys</button>
+      </form>
+    </section>
+
+    <section id="result" class="card" hidden>
+      <div class="result-head">
+        <h2 id="result-title">Key pair</h2>
+        <span id="result-type" class="tag"></span>
+      </div>
+      <dl class="details">
+        <dt>Name</dt><dd id="r-name"></dd>
+        <dt>Phone</dt><dd id="r-phone"></dd>
+        <dt>Date</dt><dd id="r-date"></dd>
+        <dt>Motherboard serial</dt><dd id="r-serial" class="mono"></dd>
+        <dt>Created</dt><dd id="r-created"></dd>
+        <dt>Secret code</dt><dd><span id="r-secret" class="mono">••••••••</span> <button type="button" id="r-secret-toggle" class="link">Show</button></dd>
+        <dt>License ID</dt><dd id="r-id" class="mono small-text"></dd>
+        <dt>Format</dt><dd id="r-format" class="mono small-text"></dd>
+      </dl>
+      <div class="actions">
+        <button id="save-public" class="primary">Save public key</button>
+        <button id="save-private" class="secondary">Save private key</button>
+        <button id="save-both" class="secondary">Save both to folder</button>
+      </div>
+      <label>public-key.txt <small>Give this to the customer / place it next to the app.</small><textarea id="r-public" readonly rows="7"></textarea></label>
+      <label>private-key.txt <small>Goes inside the app backend. Encrypted with the secret code.</small><textarea id="r-private" readonly rows="7"></textarea></label>
+    </section>
+  </div>
+
+  <section class="card history">
+    <div class="result-head">
+      <h2>History</h2>
+      <span id="count" class="muted small-text"></span>
+    </div>
+    <input id="search" type="search" placeholder="Search name, phone, type, date, serial or license ID…" autocomplete="off">
+    <ul id="history-list"></ul>
+    <p id="history-empty" class="muted empty">Nothing generated yet.</p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

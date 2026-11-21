@@ -1,0 +1,32 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const { spawn } = require('node:child_process');
+const { chromium } = require('playwright-core');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const out = fs.mkdtempSync(path.join(root, 'test-results/portable-'));
+const env = {...process.env}; delete env.ELECTRON_RUN_AS_NODE; delete env.LICENSE_TEST_INITIAL_PASSWORD;
+const password = process.env.LICENSE_TEST_INITIAL_PASSWORD;
+if(!password) throw new Error('Set LICENSE_TEST_INITIAL_PASSWORD.');
+let child, browser;
+(async()=>{
+  const port = await new Promise(resolve=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const n=s.address().port;s.close(()=>resolve(n));});});
+  child=spawn(path.join(root,'release/studio/Offline-License-Studio-1.1.0.exe'),['--user-data-dir='+path.join(out,'profile'),'--remote-debugging-port='+port],{env,stdio:'ignore',windowsHide:true});
+  const exited=new Promise(resolve=>child.once('exit',resolve));
+  let connected=false; const until=Date.now()+60000;
+  while(Date.now()<until){try{const response=await fetch('http://127.0.0.1:'+port+'/json/version'); if(response.ok){connected=true;break;}}catch{} await new Promise(r=>setTimeout(r,500));}
+  assert.ok(connected,'Portable EXE must start its browser without installing');
+  browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);
+  const page=browser.contexts()[0].pages().find(p=>p.url().startsWith('file:'));assert.ok(page);
+  await page.locator('#password').fill(password);await page.locator('#login-form button').click();await page.locator('#workspace').waitFor({state:'visible'});
+  await page.locator('#generator-tab').click();await page.locator('#issuer-create-keys').click();await page.waitForFunction(()=>document.getElementById('issuer-key-title').textContent==='Private vault ready');
+  await page.locator('#manager-tab').click();await page.locator('#key-banner').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>typeof window.require),'undefined');
+  await page.screenshot({path:path.join(out,'portable-running.png')});
+  await page.evaluate(()=>window.close());
+  await Promise.race([exited,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Portable EXE did not exit')),15000))]);
+  fs.writeFileSync(path.join(out,'result.json'),JSON.stringify({ok:true,artifact:'Offline-License-Studio-1.1.0.exe',checks:['single portable file starts','administrator login','both sections','private key generation','automatic public-key connection','renderer sandbox','clean shutdown']},null,2));
+  console.log('Portable EXE launch passed: '+out);
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{await browser?.close().catch(()=>{});if(child && child.exitCode===null)child.kill();});
