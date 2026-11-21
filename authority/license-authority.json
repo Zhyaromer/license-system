@@ -1,0 +1,12 @@
+{
+  "format": "offline-license-authority-v1",
+  "createdAt": "2026-11-04T19:39:25.753Z",
+  "signing": {
+    "publicKey": "MCowBQYDK2VwAyEA04hjUuV5QLO+Dx9pU6zdLMIypkkNQsDMBmW+/1K1qWQ=",
+    "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIDNsuN43j2EjLID9Zxw5GCwjmvqfjOLIBGyWGxG1cQl1\n-----END PRIVATE KEY-----\n"
+  },
+  "encryption": {
+    "publicKey": "MCowBQYDK2VuAyEAozf2ufSuCkfsov51R7iXEvKxeTzL9XdyknTzkmg2+yU=",
+    "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VuBCIEIJgqNcyBjMfuNj9VROl0eZR4cyWbWtRanmIooGCUmmNu\n-----END PRIVATE KEY-----\n"
+  }
+}

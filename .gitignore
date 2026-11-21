@@ -15,5 +15,3 @@ test-results/
 *.log
 *.pem
 *.vault
-private-keys*
-authority/license-authority.json
