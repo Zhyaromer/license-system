@@ -86,20 +86,18 @@ function cleanPhone(value) {
   return /^\+?[0-9][0-9 ()-]{4,29}$/.test(phone) ? phone : null;
 }
 
-// Values many boards report instead of a real serial number.
-const PLACEHOLDER_SERIALS = new Set([
-  'NONE', 'N/A', 'NA', 'NULL', 'NIL', 'UNKNOWN', 'DEFAULT', 'DEFAULT STRING', 'OEM', 'O.E.M.', 'INVALID', 'EMPTY', 'TBD',
-  'TO BE FILLED BY O.E.M.', 'TO BE FILLED BY OEM', 'NOT APPLICABLE', 'NOT SPECIFIED', 'NOT AVAILABLE', 'NOT DEFINED',
-  'SYSTEM SERIAL NUMBER', 'BASE BOARD SERIAL NUMBER', 'BASEBOARD SERIAL NUMBER', 'SERIAL NUMBER', 'SERIALNUMBER',
-  'CHASSIS SERIAL NUMBER', 'MB SERIAL NUMBER', '123456789', '0123456789', '1234567890', '12345678',
-]);
 const normalizeSerial = (s) => (typeof s === 'string' ? s.trim().replace(/[ \t]+/g, ' ') : '');
+<<<<<<< HEAD
+/**
+ * The motherboard serial exactly as Windows reports it. Any non-empty value is accepted, including
+ * values such as "Default string" or "To be filled by O.E.M." that some boards report: there is no
+ * placeholder filter. Only empty values and control characters (line breaks) are refused.
+ */
+=======
 /** A unique-looking serial (preferred). Placeholders and odd values are still accepted, see acceptableSerial. */
+>>>>>>> e68a40317e2d0e64d0a505a94567aba8370f9ecb
 function usableSerial(serial) {
-  if (typeof serial !== 'string' || !serial || /[\r\n]/.test(serial)) return false;
-  if (!/^[A-Za-z0-9][A-Za-z0-9 ._\-/]{2,63}$/.test(serial)) return false;
-  const compact = serial.replace(/[\s._\-/]/g, '');
-  return !(compact.length < 3 || PLACEHOLDER_SERIALS.has(serial.toUpperCase()) || /^(.)\1*$/i.test(compact));
+  return typeof serial === 'string' && serial.length > 0 && !/[\u0000-\u001f\u007f]/.test(serial);
 }
 /**
  * Any hardware identifier Windows reports (no placeholder filter): some boards only report values such

@@ -79,6 +79,14 @@ test('decryptRequest rejects modified, truncated, foreign and malformed requests
   assert.throws(() => fmt.decryptRequest(fmt.encryptRequest(fields, other.publicKey), authority.encryptionPrivateKey), (e) => e.code === 'DECRYPT_FAILED');
   // Invalid content cannot even be encrypted into a request.
   assert.throws(() => fmt.encryptRequest({ ...fields, appType: 'other' }, authority.encryptionPublicKey), (e) => e.code === 'FIELD_INVALID');
+<<<<<<< HEAD
+  assert.throws(() => fmt.encryptRequest({ ...fields, motherboardSerial: '' }, authority.encryptionPublicKey), (e) => e.code === 'FIELD_INVALID');
+  // Any non-empty motherboard serial is accepted, including values such as "Default string".
+  for (const serial of ['To be filled by O.E.M.', 'Default string', 'A#12:34']) {
+    const req = fmt.decryptRequest(fmt.encryptRequest({ ...fields, motherboardSerial: serial }, authority.encryptionPublicKey), authority.encryptionPrivateKey);
+    assert.equal(req.motherboardSerial, serial);
+  }
+=======
   // Placeholder / unusual hardware identifiers are accepted; only empty, control characters and >128 chars are refused.
   for (const bad of ['', '   ', 'A\u0000B', 'A\u001fB', 'A\u007fB', 'x'.repeat(129)]) {
     assert.throws(() => fmt.encryptRequest({ ...fields, motherboardSerial: bad }, authority.encryptionPublicKey), (e) => e.code === 'FIELD_INVALID', JSON.stringify(bad));
@@ -102,6 +110,7 @@ test('placeholder serial "Default string": request decrypts, license issues and 
   }
   assert.throws(() => fmt.openLicense(text, { ...opts, serials: [] }), (e) => e.code === 'HARDWARE_UNAVAILABLE');
   assert.throws(() => fmt.openLicense(text, { ...opts, serials: ['Default string'], appId: 'Other' }), (e) => e.code === 'DECRYPT_FAILED');
+>>>>>>> e68a40317e2d0e64d0a505a94567aba8370f9ecb
 });
 
 test('issued licenses are single-line, contain no plaintext and are stored in the encrypted history', () => {
