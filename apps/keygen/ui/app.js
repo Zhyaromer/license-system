@@ -16,7 +16,7 @@ async function call(promise) {
   return result.value;
 }
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-const label = type => type === 'doctor' ? 'Doctor' : 'Market';
+const label = type => type === 'doctor' ? 'Doctor' : type === 'gym' ? 'Gym' : 'Market';
 const when = iso => new Date(iso).toLocaleString();
 
 function renderHistory() {
@@ -78,7 +78,7 @@ async function open(id) {
 }
 
 // ------------------------------------------------------------------ .lr -> .glic
-const typeLabel = type => type === 'doctor' ? 'Doctor POS' : 'Market POS';
+const typeLabel = type => type === 'doctor' ? 'Doctor POS' : type === 'gym' ? 'Ganjina Gym' : 'Market POS';
 function fillRequest(prefix, r) {
   const doctor = r.appType === 'doctor';
   $(prefix + '-clinic-label').hidden = !doctor; $(prefix + '-clinicName').hidden = !doctor;

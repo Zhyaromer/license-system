@@ -14,6 +14,7 @@ const { History, plainProtector } = require('../apps/keygen/history.cjs');
 const DOCS = path.resolve(__dirname, '..', '..');
 const DOCTOR = path.join(DOCS, 'clinic-management-system - Copy', 'clinic-management-system - Copy', 'electron');
 const MARKET = path.join(DOCS, 'supermarket-pos', 'electron');
+const GYM = path.join(DOCS, 'gym-hawari_shar', 'electron');
 const SERIAL = 'MB-TEST-240436';
 const authority = findAuthority();
 const has = (dir) => ({ skip: fs.existsSync(path.join(dir, 'license-format.cjs')) ? false : `not found: ${dir}` });
@@ -39,7 +40,7 @@ test('the build packages the authority key with the generator only', () => {
   assert.deepEqual(pkg.build.extraResources, [{ from: '../../authority/license-authority.json', to: 'authority/license-authority.json' }]);
 });
 
-for (const [name, dir, appType] of [['Doctor Clinic', DOCTOR, 'doctor'], ['Market POS', MARKET, 'market']]) {
+for (const [name, dir, appType] of [['Doctor Clinic', DOCTOR, 'doctor'], ['Market POS', MARKET, 'market'], ['Ganjina Gym', GYM, 'gym']]) {
   test(`${name}: identical format module, embedded keys = authority public keys`, has(dir), () => {
     assert.ok(fs.readFileSync(path.join(dir, 'license-format.cjs')).equals(fs.readFileSync(path.join(__dirname, '..', 'apps', 'keygen', 'license-format.cjs'))));
     const app = require(path.join(dir, appType === 'doctor' ? 'license.js' : 'license.cjs'));
@@ -79,14 +80,6 @@ test('decryptRequest rejects modified, truncated, foreign and malformed requests
   assert.throws(() => fmt.decryptRequest(fmt.encryptRequest(fields, other.publicKey), authority.encryptionPrivateKey), (e) => e.code === 'DECRYPT_FAILED');
   // Invalid content cannot even be encrypted into a request.
   assert.throws(() => fmt.encryptRequest({ ...fields, appType: 'other' }, authority.encryptionPublicKey), (e) => e.code === 'FIELD_INVALID');
-<<<<<<< HEAD
-  assert.throws(() => fmt.encryptRequest({ ...fields, motherboardSerial: '' }, authority.encryptionPublicKey), (e) => e.code === 'FIELD_INVALID');
-  // Any non-empty motherboard serial is accepted, including values such as "Default string".
-  for (const serial of ['To be filled by O.E.M.', 'Default string', 'A#12:34']) {
-    const req = fmt.decryptRequest(fmt.encryptRequest({ ...fields, motherboardSerial: serial }, authority.encryptionPublicKey), authority.encryptionPrivateKey);
-    assert.equal(req.motherboardSerial, serial);
-  }
-=======
   // Placeholder / unusual hardware identifiers are accepted; only empty, control characters and >128 chars are refused.
   for (const bad of ['', '   ', 'A\u0000B', 'A\u001fB', 'A\u007fB', 'x'.repeat(129)]) {
     assert.throws(() => fmt.encryptRequest({ ...fields, motherboardSerial: bad }, authority.encryptionPublicKey), (e) => e.code === 'FIELD_INVALID', JSON.stringify(bad));
@@ -110,7 +103,6 @@ test('placeholder serial "Default string": request decrypts, license issues and 
   }
   assert.throws(() => fmt.openLicense(text, { ...opts, serials: [] }), (e) => e.code === 'HARDWARE_UNAVAILABLE');
   assert.throws(() => fmt.openLicense(text, { ...opts, serials: ['Default string'], appId: 'Other' }), (e) => e.code === 'DECRYPT_FAILED');
->>>>>>> e68a40317e2d0e64d0a505a94567aba8370f9ecb
 });
 
 test('issued licenses are single-line, contain no plaintext and are stored in the encrypted history', () => {
@@ -125,4 +117,15 @@ test('issued licenses are single-line, contain no plaintext and are stored in th
   assert.equal(item.kind, 'glic'); assert.equal(item.appId, 'Shifa App'); assert.equal(item.clientName, 'Aras Client');
   assert.equal(history.get(license.licenseId).glicText, text);
   assert.ok(!('glicText' in item), 'list exposes the license text');
+});
+
+test('a Gym license is refused by Market POS and a Market license by the Gym', { skip: !(fs.existsSync(path.join(GYM, 'license.cjs')) && fs.existsSync(path.join(MARKET, 'license.cjs'))) }, () => {
+  const gym = require(path.join(GYM, 'license.cjs'));
+  const market = require(path.join(MARKET, 'license.cjs'));
+  const details = { clientName: 'Client', phone: '07501234567', appId: 'Shared ID' };
+  const gymLic = fmt.issueLicense(fmt.decryptRequest(gym.createRequest(details, [SERIAL]).text, authority.encryptionPrivateKey), authority.signingPrivateKey).text;
+  const marketLic = fmt.issueLicense(fmt.decryptRequest(market.createRequest(details, [SERIAL]).text, authority.encryptionPrivateKey), authority.signingPrivateKey).text;
+  assert.equal(gym.verifyLicense(gymLic, { appId: 'Shared ID', serials: [SERIAL] }).appType, 'gym');
+  assert.throws(() => market.verifyLicense(gymLic, { appId: 'Shared ID', serials: [SERIAL] }));
+  assert.throws(() => gym.verifyLicense(marketLic, { appId: 'Shared ID', serials: [SERIAL] }));
 });

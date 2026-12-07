@@ -1,5 +1,5 @@
 'use strict';
-// Offline license formats shared by Doctor Clinic, Market POS and the License Key Generator.
+// Offline license formats shared by Doctor Clinic, Market POS, Ganjina Gym and the License Key Generator.
 // THIS FILE MUST BE BYTE-IDENTICAL IN ALL THREE PROJECTS (tests/doctor-market-license.test.cjs checks it):
 //   offline-license-system/apps/keygen/license-format.cjs
 //   Doctor Clinic: electron/license-format.cjs
@@ -29,7 +29,7 @@ const REQUEST_INFO = 'offline-license/request/v1';
 const LICENSE_INFO = 'offline-license/license/v1';
 const SIGN_CONTEXT = 'offline-license/signature/v1\n';
 const MAX_LINE = 16 * 1024;
-const APP_TYPES = Object.freeze(['doctor', 'market']);
+const APP_TYPES = Object.freeze(['doctor', 'market', 'gym']);
 const MAX_NAME = 120;
 
 // Fields of a request. Doctor requests also carry the clinic / doctor name.
@@ -87,15 +87,11 @@ function cleanPhone(value) {
 }
 
 const normalizeSerial = (s) => (typeof s === 'string' ? s.trim().replace(/[ \t]+/g, ' ') : '');
-<<<<<<< HEAD
 /**
  * The motherboard serial exactly as Windows reports it. Any non-empty value is accepted, including
  * values such as "Default string" or "To be filled by O.E.M." that some boards report: there is no
  * placeholder filter. Only empty values and control characters (line breaks) are refused.
  */
-=======
-/** A unique-looking serial (preferred). Placeholders and odd values are still accepted, see acceptableSerial. */
->>>>>>> e68a40317e2d0e64d0a505a94567aba8370f9ecb
 function usableSerial(serial) {
   return typeof serial === 'string' && serial.length > 0 && !/[\u0000-\u001f\u007f]/.test(serial);
 }

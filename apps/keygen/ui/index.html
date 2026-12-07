@@ -23,7 +23,7 @@
     <section class="card" id="lr-card" data-testid="lr-card">
       <div class="result-head">
         <h2>License request → license (.lr → .glic)</h2>
-        <span class="tag">Doctor POS · Market POS</span>
+        <span class="tag">Doctor POS · Market POS · Ganjina Gym</span>
       </div>
       <p class="muted small-text lead">Upload the encrypted <b>license-request.lr</b> the customer created. It is decrypted and authenticated here, then a signed <b>.glic</b> license is generated for exactly that computer and APP ID.</p>
       <button id="upload-lr" type="button" class="primary" data-testid="upload-lr">Upload License Request (.lr)</button>
@@ -68,6 +68,7 @@
           <select id="appType" required>
             <option value="doctor">Doctor</option>
             <option value="market">Market</option>
+            <option value="gym">Gym</option>
           </select>
         </label>
         <label>Phone number<input id="phone" type="tel" maxlength="30" autocomplete="off" required></label>

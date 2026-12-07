@@ -27,7 +27,7 @@ function validate(input = {}) {
   const motherboardSerial = /[\r\n]/.test(rawSerial) ? rawSerial : rawSerial.replace(/[ \t]+/g, ' ');
 
   if (!name || name.length > 120 || CONTROL.test(name)) errors.push('Name is required (up to 120 characters).');
-  if (!APP_TYPES.includes(appType)) errors.push('Choose an app type: Doctor or Market.');
+  if (!APP_TYPES.includes(appType)) errors.push('Choose an app type: Doctor, Market or Gym.');
   if (!/^\+?[0-9][0-9 ()\-]{4,29}$/.test(phone)) errors.push('Enter a valid phone number (digits, spaces, +, - or brackets).');
   const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + 'T00:00:00Z') : null;
   if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) errors.push('Enter a valid date.');
